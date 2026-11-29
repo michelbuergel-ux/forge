@@ -275,6 +275,11 @@ public class HexSession {
         act(new HexActionEvent(HexActionEvent.IMPORT_ROUTE, 0, 0, null, false, head));
     }
 
+    /** A head buys the next tier of bigger shelves for the party. */
+    public void upgradeShelves(final String head) {
+        act(new HexActionEvent(HexActionEvent.SHELVES, 0, 0, null, false, head));
+    }
+
     /** A head pays to open the Tower of the Archivist for the party. */
     public void unlockTower(final String head) {
         act(new HexActionEvent(HexActionEvent.TOWER, 0, 0, null, false, head));
@@ -486,6 +491,10 @@ public class HexSession {
                 }
             } else if (HexActionEvent.RESTOCK.equals(type)) {
                 campaign.restock(head);
+            } else if (HexActionEvent.SHELVES.equals(type)) {
+                if (!fightRunning) {
+                    campaign.upgradeShelves(head);
+                }
             } else if (HexActionEvent.IMPORT_ROUTE.equals(type)) {
                 if (!fightRunning) {
                     campaign.buyImportRoute(head);

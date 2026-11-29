@@ -1441,12 +1441,18 @@ public final class HexContent {
      * and mostly the pairs of its colour with those of its neighbours.
      */
     public List<HexShopOffer> themeStock(final HexColor color, final Set<HexColor> neighbours, final HexTheme theme, final Random rnd) {
+        return themeStock(color, neighbours, theme, rnd, CARDS_PER_SHOP);
+    }
+
+    /** The same with the given number of cards in every shop (the party's bigger shelves). */
+    public List<HexShopOffer> themeStock(final HexColor color, final Set<HexColor> neighbours, final HexTheme theme, final Random rnd,
+            final int perShop) {
         final List<HexShopOffer> offers = new ArrayList<>();
         for (final HexShopType shop : HexShopType.CARD_SHOPS) {
             final Set<String> names = new HashSet<>();
-            stockShop(offers, names, shop, color, neighbours, theme, theme, rnd);
-            if (theme != null && !theme.isStrict() && names.size() < CARDS_PER_SHOP) {
-                stockShop(offers, names, shop, color, neighbours, null, theme, rnd); // a thin theme: fill up with what the town has
+            stockShop(offers, names, shop, color, neighbours, theme, theme, rnd, perShop);
+            if (theme != null && !theme.isStrict() && names.size() < perShop) {
+                stockShop(offers, names, shop, color, neighbours, null, theme, rnd, perShop); // a thin theme: fill up with what the town has
             }
         }
         return offers;
@@ -1459,12 +1465,17 @@ public final class HexContent {
      * (see HexCampaign#importSurcharge).
      */
     public List<HexShopOffer> deckStock(final List<HexColor> deckColours, final HexTheme theme, final Random rnd) {
+        return deckStock(deckColours, theme, rnd, CARDS_PER_SHOP);
+    }
+
+    /** The same with the given number of cards in every shop (the party's bigger shelves). */
+    public List<HexShopOffer> deckStock(final List<HexColor> deckColours, final HexTheme theme, final Random rnd, final int perShop) {
         final List<HexShopOffer> offers = new ArrayList<>();
         for (final HexShopType shop : HexShopType.CARD_SHOPS) {
             final Set<String> names = new HashSet<>();
-            stockShop(offers, names, shop, deckColours, theme, theme, rnd);
-            if (theme != null && !theme.isStrict() && names.size() < CARDS_PER_SHOP) {
-                stockShop(offers, names, shop, deckColours, null, theme, rnd);
+            stockShop(offers, names, shop, deckColours, theme, theme, rnd, perShop);
+            if (theme != null && !theme.isStrict() && names.size() < perShop) {
+                stockShop(offers, names, shop, deckColours, null, theme, rnd, perShop);
             }
         }
         return offers;
@@ -1509,27 +1520,27 @@ public final class HexContent {
 
     /** Draws cards for one shop of a head's own tab: each draw in one of the deck's colours, its pairs with the others. */
     private void stockShop(final List<HexShopOffer> offers, final Set<String> names, final HexShopType shop, final List<HexColor> deckColours,
-            final HexTheme theme, final HexTheme tabTheme, final Random rnd) {
+            final HexTheme theme, final HexTheme tabTheme, final Random rnd, final int perShop) {
         final Set<HexColor> all = EnumSet.noneOf(HexColor.class);
         all.addAll(deckColours);
         stockShop(offers, names, shop, () -> deckColours.get(rnd.nextInt(deckColours.size())), c -> {
             final Set<HexColor> others = EnumSet.copyOf(all);
             others.remove(c);
             return others;
-        }, theme, tabTheme, rnd);
+        }, theme, tabTheme, rnd, perShop);
     }
 
-    /** Draws cards for one shop until it holds CARDS_PER_SHOP (or nothing more fits); offers are marked with the given tab theme. */
+    /** Draws cards for one shop until it holds perShop cards (or nothing more fits); offers are marked with the given tab theme. */
     private void stockShop(final List<HexShopOffer> offers, final Set<String> names, final HexShopType shop, final HexColor color,
-            final Set<HexColor> neighbours, final HexTheme theme, final HexTheme tabTheme, final Random rnd) {
-        stockShop(offers, names, shop, () -> color, c -> neighbours, theme, tabTheme, rnd);
+            final Set<HexColor> neighbours, final HexTheme theme, final HexTheme tabTheme, final Random rnd, final int perShop) {
+        stockShop(offers, names, shop, () -> color, c -> neighbours, theme, tabTheme, rnd, perShop);
     }
 
     private void stockShop(final List<HexShopOffer> offers, final Set<String> names, final HexShopType shop,
             final java.util.function.Supplier<HexColor> colours, final java.util.function.Function<HexColor, Set<HexColor>> neighboursOf,
-            final HexTheme theme, final HexTheme tabTheme, final Random rnd) {
-        int guard = CARDS_PER_SHOP * 40;
-        while (names.size() < CARDS_PER_SHOP && guard-- > 0) {
+            final HexTheme theme, final HexTheme tabTheme, final Random rnd, final int perShop) {
+        int guard = perShop * 40;
+        while (names.size() < perShop && guard-- > 0) {
             final int roll = rnd.nextInt(100);
             final CardRarity rarity = roll < 45 ? CardRarity.Common : roll < 78 ? CardRarity.Uncommon : roll < 96 ? CardRarity.Rare : CardRarity.MythicRare;
             final HexColor color = colours.get();

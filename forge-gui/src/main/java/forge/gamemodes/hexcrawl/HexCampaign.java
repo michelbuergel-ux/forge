@@ -112,6 +112,12 @@ public class HexCampaign {
      */
     public static final int IMPORT_ROUTE_PRICE = 1000;
     public static final int IMPORT_RAINBOW_ROUTE_PRICE = 2500;
+    /**
+     * Bigger shelves, bought tier by tier for the party, for good: each tier adds SHELF_TIER_CARDS cards to every card
+     * shop of every tab (8, then 12, 16, 20). The price of each tier, on every gold setting.
+     */
+    public static final int[] SHELF_TIER_PRICES = { 1000, 2000, 4000 };
+    public static final int SHELF_TIER_CARDS = 4;
     /** The Collector starts with these in play; the second only from New Game Plus on. */
     public static final String COLLECTOR_ENGINE = "Maelstrom Nexus";
     public static final String COLLECTOR_ENGINE_HARD = "Mind's Dilation";
@@ -238,6 +244,8 @@ public class HexCampaign {
      * Null in a save from before routes were bought: see {@link #importRoutes()}.
      */
     public List<String> importRoutes;
+    /** The tiers of bigger shelves the party bought (0 to SHELF_TIER_PRICES.length), for good. */
+    public int shelfTier;
     /** The party lost to Arzakon in this cycle: he withdrew and does not return before the next one. */
     public boolean arzakonWithdrew;
     /** The last town the party freed (thanked once on every screen), and a counter for it. */
@@ -1597,6 +1605,94 @@ public class HexCampaign {
         return true;
     }
 
+    /** The cards every card shop of every tab holds: HexContent.CARDS_PER_SHOP, more with each tier of bigger shelves. */
+    public int shelfSize() {
+        return HexContent.CARDS_PER_SHOP + SHELF_TIER_CARDS * Math.max(0, Math.min(shelfTier, SHELF_TIER_PRICES.length));
+    }
+
+    /** All tiers of bigger shelves are bought. */
+    public boolean shelvesFull() {
+        return shelfTier >= SHELF_TIER_PRICES.length;
+    }
+
+    /** What the next tier of bigger shelves costs (0 once all are bought). */
+    public int shelfTierPrice() {
+        return shelvesFull() ? 0 : SHELF_TIER_PRICES[Math.max(0, shelfTier)];
+    }
+
+    /** May a head buy the next tier of bigger shelves now: in a town (not besieged), a tier left, and it can pay? */
+    public boolean mayUpgradeShelves(final String playerName) {
+        final HexPlayer p = player(playerName);
+        return p != null && !shelvesFull() && inTown() && tile().siege == null && p.gold >= shelfTierPrice();
+    }
+
+    /**
+     * A head buys the next tier of bigger shelves for the party, for good. The shelves of the town the party is in
+     * get the new cards at once (what is on them stays); every other shelf is stocked bigger from now on.
+     */
+    public boolean upgradeShelves(final String playerName) {
+        if (!mayUpgradeShelves(playerName)) {
+            return false;
+        }
+        final HexPlayer p = player(playerName);
+        final int price = shelfTierPrice();
+        final int before = shelfSize();
+        spend(p, price);
+        shelfTier++;
+        topUpShelves(before);
+        log(msg("lblHexJournalShelves", p.name, String.valueOf(shelfTier), String.valueOf(shelfSize()), String.valueOf(price)));
+        return true;
+    }
+
+    /** Adds the cards of the bigger shelves to every card shop of the town the party is in, beside what is on offer. */
+    private void topUpShelves(final int before) {
+        final int more = shelfSize() - before;
+        if (more <= 0 || !inTown()) {
+            return;
+        }
+        final List<HexShopOffer> stock = shop();
+        final Map<String, String> themes = new java.util.LinkedHashMap<>(); // tab -> its theme
+        for (final HexShopOffer o : stock) {
+            if (o.shop != HexShopType.RELIC && o.tab != null && o.theme != null) {
+                themes.putIfAbsent(o.tab, o.theme);
+            }
+        }
+        for (final Map.Entry<String, String> e : themes.entrySet()) {
+            final String tab = e.getKey();
+            final HexPlayer owner = player(ownerOfTab(tab));
+            if (owner == null) {
+                continue;
+            }
+            final boolean own = !tab.equals(tabKey(owner.name, TAB_TOWN));
+            final List<HexShopOffer> fresh = drawTab(e.getValue(), own ? importColours(owner) : null,
+                    own ? ownShelfRandom(owner, tab, e.getValue()) : random());
+            for (final HexShopType type : HexShopType.CARD_SHOPS) {
+                final java.util.Set<String> there = new java.util.HashSet<>();
+                for (final HexShopOffer o : stock) {
+                    if (o.shop == type && tab.equals(o.tab)) {
+                        there.add(o.card);
+                    }
+                }
+                for (final HexShopOffer o : owner.bought) {
+                    if (o.shop == type && tab.equals(o.tab)) {
+                        there.add(o.card); // bought on this visit: not offered again
+                    }
+                }
+                int added = 0;
+                for (final HexShopOffer o : fresh) {
+                    if (added < more && o.shop == type && there.add(o.card)) {
+                        o.tab = tab;
+                        if (o.theme == null) {
+                            o.theme = e.getValue();
+                        }
+                        stock.add(o);
+                        added++;
+                    }
+                }
+            }
+        }
+    }
+
     /** The tower's field on this map, or null. */
     public HexTile towerTile() {
         for (final HexTile t : map.tiles.values()) {
@@ -2949,12 +3045,7 @@ public class HexCampaign {
             final Random rnd) {
         final String key = tile().key();
         stock.removeIf(o -> tab.equals(o.tab));
-        final List<HexShopOffer> offers = deckColours == null && tile().rainbow
-                ? HexContent.get().deckStock(java.util.Arrays.asList(HexColor.COLORS), HexTheme.get(themeId), rnd)
-                : deckColours == null
-                ? HexContent.get().themeStock(tile().color, borderColours(tile()), HexTheme.get(themeId), rnd)
-                : HexContent.get().deckStock(deckColours, HexTheme.get(themeId), rnd);
-        for (final HexShopOffer o : offers) {
+        for (final HexShopOffer o : drawTab(themeId, deckColours, rnd)) {
             o.tab = tab;
             if (o.theme == null) {
                 o.theme = themeId; // the random tab's any cards: marked, or the stock would look like an old save's
@@ -2963,6 +3054,17 @@ public class HexCampaign {
         }
         themeStockedAt.keySet().removeIf(k -> k.startsWith(key + "|" + tab + "|"));
         themeStockedAt.put(key + "|" + tab + "|" + themeId, fights());
+    }
+
+    /** The cards of one theme tab, shelfSize() in every card shop: in the town's colour, or in the given colours (a head's own tab). */
+    private List<HexShopOffer> drawTab(final String themeId, final List<HexColor> deckColours, final Random rnd) {
+        final HexTheme theme = HexTheme.get(themeId);
+        final int size = shelfSize();
+        return deckColours == null && tile().rainbow
+                ? HexContent.get().deckStock(java.util.Arrays.asList(HexColor.COLORS), theme, rnd, size)
+                : deckColours == null
+                ? HexContent.get().themeStock(tile().color, borderColours(tile()), theme, rnd, size)
+                : HexContent.get().deckStock(deckColours, theme, rnd, size);
     }
 
     /** What one shop of the town the party is in has on offer for the given head in a theme tab (relics: the head's shelf). */

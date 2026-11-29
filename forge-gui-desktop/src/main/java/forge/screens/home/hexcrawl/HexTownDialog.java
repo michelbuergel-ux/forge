@@ -98,7 +98,7 @@ final class HexTownDialog {
     private static final String TAB_SELL = "SELL";
     private static final String TAB_TRADE = "TRADE";
     private static final String TAB_PRACTICE = "PRACTICE";
-    private static final String TAB_TOWER = "TOWER";
+    private static final String TAB_UPGRADES = "UPGRADES";
     private static final String PAGE_CARDS = "cards";
     private static final int SIDEBAR_W = 228;
     private static final int PREVIEW_W = 290;
@@ -359,7 +359,7 @@ final class HexTownDialog {
         body.add(buildSellPage(), TAB_SELL);
         body.add(buildTradePage(), TAB_TRADE);
         body.add(buildPracticePage(), TAB_PRACTICE);
-        body.add(buildTowerPage(), TAB_TOWER);
+        body.add(buildUpgradesPage(), TAB_UPGRADES);
         main.add(body, "wmin 0, hmin 0");
         lblMessage.setFont(body(Font.PLAIN, 13f));
         final JPanel messageRow = transparent(new MigLayout("insets 0, gap 12, fillx, hidemode 3", "[grow, fill][]", "[26!]"));
@@ -468,7 +468,7 @@ final class HexTownDialog {
             addNav(side, TAB_TRADE, t("lblHexTabTrade"), GOLD);
         }
         addNav(side, TAB_PRACTICE, t("lblHexPractice"), GOLD);
-        addNav(side, TAB_TOWER, t("lblHexTower"), GOLD);
+        addNav(side, TAB_UPGRADES, t("lblHexUpgrades"), GOLD);
         // the keys: one line like a link; a click (or F1) shows the whole list
         final JLabel keys = label(t("lblHexTownKeysTitle") + "  [F1]", body(Font.PLAIN, 12f), HexTownStyle.FAINT);
         keys.setToolTipText(t("lblHexTownKeysClick"));
@@ -545,7 +545,7 @@ final class HexTownDialog {
 
     private boolean isCardShop() {
         return !TAB_QUESTS.equals(tab) && !TAB_SELL.equals(tab) && !TAB_TRADE.equals(tab) && !TAB_PRACTICE.equals(tab)
-                && !TAB_TOWER.equals(tab) && !HexShopType.RELIC.name().equals(tab);
+                && !TAB_UPGRADES.equals(tab) && !HexShopType.RELIC.name().equals(tab);
     }
 
     /** The offers of one shop of this town in one section (theme tab). Read only, so it is safe on a guest's copy too. */
@@ -569,7 +569,7 @@ final class HexTownDialog {
     }
 
     private String navCount(final HexCampaign c, final String key) {
-        if (TAB_SELL.equals(key) || TAB_TRADE.equals(key) || TAB_PRACTICE.equals(key) || TAB_TOWER.equals(key)) {
+        if (TAB_SELL.equals(key) || TAB_TRADE.equals(key) || TAB_PRACTICE.equals(key) || TAB_UPGRADES.equals(key)) {
             return "";
         }
         if (TAB_QUESTS.equals(key)) {
@@ -680,14 +680,7 @@ final class HexTownDialog {
             if (p.gold < price) {
                 buy.setToolTipText(t("lblHexNotEnoughGold"));
             }
-            buy.addActionListener(e -> {
-                if (FOptionPane.showConfirmDialog(t("lblHexImportRouteConfirm", p.name, String.format("%,d", price), importLabel(forSale)),
-                        t("lblHexTown"))) {
-                    session.buyImportRoute(p.name);
-                    setMessage(t("lblHexImportRouteBought", importLabel(forSale)), false);
-                }
-                fill();
-            });
+            buy.addActionListener(e -> buyImportRoute(forSale));
             menu.add(buy);
         }
         menu.show(importPill, 0, importPill.getHeight() + 6);
@@ -946,8 +939,8 @@ final class HexTownDialog {
                 fillTrade(p);
             } else if (TAB_PRACTICE.equals(tab)) {
                 fillPractice(p);
-            } else if (TAB_TOWER.equals(tab)) {
-                fillTower(c, p);
+            } else if (TAB_UPGRADES.equals(tab)) {
+                fillUpgrades(c, p);
             } else {
                 fillDeck(p);
             }
@@ -1747,46 +1740,156 @@ final class HexTownDialog {
         }
     }
 
-    // ------------------------------------------------------------------ the Tower of the Archivist
+    // ------------------------------------------------------------------ upgrades: bigger shelves, the import route, the tower
 
+    private static final String[] ROMAN = { "", "I", "II", "III", "IV", "V" };
+    private final JLabel lblUpgradeGold = label(" ", body(Font.PLAIN, 14f), TEXT_BRIGHT);
+    private final JLabel lblShelvesNow = label(" ", display(17f), GOLD_LIGHT);
+    private final JPanel shelvesStatus = transparent(new MigLayout("insets 0, gap 0, wrap 1", "[grow, fill]"));
+    private GoldButton btnShelves;
+    private final JLabel lblRouteNow = label(" ", display(17f), GOLD_LIGHT);
+    private final JPanel routeStatus = transparent(new MigLayout("insets 0, gap 0, wrap 1", "[grow, fill]"));
+    private GoldButton btnRoute;
     private final JLabel lblTowerPrice = label(" ", display(17f), GOLD_LIGHT);
     private final JPanel towerStatus = transparent(new MigLayout("insets 0, gap 0, wrap 1", "[grow, fill]"));
     private GoldButton btnTowerUnlock;
 
-    /** The tower: what it is, its price (less the archivist's seals), and the purchase that opens it for good. */
-    private JPanel buildTowerPage() {
-        final JPanel page = transparent(new MigLayout("insets 0, gap 0, wrap 1, fillx", "[grow, fill]", "[]10[]18[]"));
-        page.add(title(t("lblHexTower")));
-        page.add(wrapped(t("lblHexTowerIntro", String.valueOf(HexCampaign.TOWER_CARD_FACTOR)), body(Font.PLAIN, 15f), TEXT_BRIGHT, pageW - 20));
-        final GildedPanel panel = new GildedPanel(palette, new MigLayout("insets 20 20 22 20, gap 0, wrap 1, fillx", "[grow, fill]", "[]8[]16[]"));
-        panel.add(lblTowerPrice);
-        panel.add(towerStatus);
-        btnTowerUnlock = new GoldButton(t("lblHexTowerUnlock"), GoldButton.Kind.GOLD, 13f);
-        btnTowerUnlock.addActionListener(e -> unlockTower());
-        panel.add(btnTowerUnlock, "h 44!, w 320!");
-        page.add(panel, "w " + (questW * 2 + GAP) + "!");
-        return page;
+    /** A gilded box of the upgrades page: its name, a line in gold, what it says, and its button. */
+    private GildedPanel upgradeBox(final String name, final JLabel now, final JPanel status, final GoldButton button) {
+        final GildedPanel panel = new GildedPanel(palette, new MigLayout("insets 18 20 20 20, gap 0, wrap 1, fillx, hidemode 3",
+                "[grow, fill]", "[]10[]8[]push[]"));
+        panel.add(heading(name));
+        panel.add(now);
+        panel.add(status);
+        panel.add(button, "h 44!, gaptop 16, growx 0, w 300!");
+        return panel;
     }
 
-    private void fillTower(final HexCampaign c, final HexPlayer p) {
+    /** The upgrades: what the party buys once, for good: bigger shelves, the town's import route, the Tower of the Archivist. */
+    private JPanel buildUpgradesPage() {
+        final String col = "[" + questW + "!, fill]";
+        final JPanel page = transparent(new MigLayout("insets 0 0 8 0, gap 0, wrap 2", col + GAP + col, "[]8[]6[]16[fill]" + GAP + "[]"));
+        page.add(title(t("lblHexUpgrades")), "span 2");
+        page.add(wrapped(t("lblHexUpgradesIntro"), body(Font.PLAIN, 15f), TEXT_BRIGHT, questW * 2 + GAP - 10), "span 2");
+        page.add(lblUpgradeGold, "span 2");
+        btnShelves = new GoldButton(" ", GoldButton.Kind.GOLD, 13f);
+        btnShelves.addActionListener(e -> upgradeShelves());
+        page.add(upgradeBox(t("lblHexShelves"), lblShelvesNow, shelvesStatus, btnShelves), "grow");
+        btnRoute = new GoldButton(t("lblHexUpgradeRouteBuy"), GoldButton.Kind.GOLD, 13f);
+        btnRoute.addActionListener(e -> {
+            final String forSale = campaign() == null ? null : campaign().importRouteForSale();
+            if (forSale != null) {
+                buyImportRoute(forSale);
+            }
+        });
+        page.add(upgradeBox(t("lblHexUpgradeRoute"), lblRouteNow, routeStatus, btnRoute), "grow");
+        btnTowerUnlock = new GoldButton(t("lblHexTowerUnlock"), GoldButton.Kind.GOLD, 13f);
+        btnTowerUnlock.addActionListener(e -> unlockTower());
+        page.add(upgradeBox(t("lblHexTower"), lblTowerPrice, towerStatus, btnTowerUnlock), "span 2, growx");
+        final JPanel wrap = transparent(new MigLayout("insets 0, gap 0, fill", "[grow, fill]", "[grow, fill]"));
+        wrap.add(scroller(page));
+        return wrap;
+    }
+
+    private void fillUpgrades(final HexCampaign c, final HexPlayer p) {
+        lblUpgradeGold.setText(t("lblHexTowerYourGold", p.name, String.format("%,d", p.gold)));
+        final boolean may = !session.isFightRunning();
+        final int width = questW - 44;
+        final int wide = questW * 2 + GAP - 44;
+
+        // bigger shelves, tier by tier
+        shelvesStatus.removeAll();
+        lblShelvesNow.setText(t("lblHexShelvesNow", String.valueOf(c.shelfSize())));
+        for (int tier = 1; tier <= HexCampaign.SHELF_TIER_PRICES.length; tier++) {
+            final boolean bought = tier <= c.shelfTier;
+            final String line = t("lblHexShelvesTier", ROMAN[tier], String.valueOf(HexCampaign.SHELF_TIER_CARDS * tier),
+                    String.valueOf(HexContent.CARDS_PER_SHOP + HexCampaign.SHELF_TIER_CARDS * tier),
+                    String.format("%,d", HexCampaign.SHELF_TIER_PRICES[tier - 1])) + (bought ? " · " + t("lblHexShelvesTierBought") : "");
+            shelvesStatus.add(wrapped(line, body(bought ? Font.BOLD : Font.PLAIN, 14f),
+                    bought ? GOLD : tier == c.shelfTier + 1 ? TEXT_BRIGHT : MUTED, width), "gaptop 2");
+        }
+        if (c.shelvesFull()) {
+            shelvesStatus.add(wrapped(t("lblHexShelvesFull"), body(Font.PLAIN, 14f), MUTED, width), "gaptop 8");
+            btnShelves.setVisible(false);
+        } else {
+            btnShelves.setText(t("lblHexShelvesBuy", ROMAN[c.shelfTier + 1], String.format("%,d", c.shelfTierPrice())));
+            btnShelves.setVisible(true);
+            btnShelves.setEnabled(may && c.mayUpgradeShelves(p.name));
+        }
+        shelvesStatus.revalidate();
+
+        // the import route this town sells, and those the party owns
+        routeStatus.removeAll();
+        final String forSale = c.importRouteForSale();
+        if (forSale != null) {
+            lblRouteNow.setText(t("lblHexUpgradeRouteForSale", importLabel(forSale), String.format("%,d", c.importRoutePrice(forSale))));
+            routeStatus.add(wrapped(t("lblHexUpgradeRouteText"), body(Font.PLAIN, 14f), MUTED, width));
+        } else {
+            lblRouteNow.setText(t("lblHexUpgradeRouteNone"));
+            routeStatus.add(wrapped(t("lblHexUpgradeRouteWhere"), body(Font.PLAIN, 14f), MUTED, width));
+        }
+        final List<String> owned = new ArrayList<>();
+        for (final String route : c.importRoutes()) {
+            owned.add(importLabel(route));
+        }
+        routeStatus.add(wrapped(owned.isEmpty() ? t("lblHexUpgradeRoutesOwnedNone") : t("lblHexUpgradeRoutesOwned", String.join(", ", owned)),
+                body(Font.PLAIN, 14f), TEXT_BRIGHT, width), "gaptop 8");
+        btnRoute.setVisible(forSale != null);
+        btnRoute.setEnabled(may && forSale != null && p.gold >= c.importRoutePrice(forSale));
+        routeStatus.revalidate();
+
+        // the Tower of the Archivist
         towerStatus.removeAll();
-        final int width = questW * 2 + GAP - 44;
         if (c.towerUnlocked) {
             lblTowerPrice.setText(t("lblHexTowerOpen"));
-            towerStatus.add(wrapped(t("lblHexTowerOpenText"), body(Font.PLAIN, 14f), MUTED, width));
+            towerStatus.add(wrapped(t("lblHexTowerOpenText"), body(Font.PLAIN, 14f), MUTED, wide));
             btnTowerUnlock.setVisible(false);
         } else {
             final int price = c.towerPrice();
             lblTowerPrice.setText(t("lblHexTowerPrice", String.format("%,d", price)));
+            towerStatus.add(wrapped(t("lblHexTowerIntro", String.valueOf(HexCampaign.TOWER_CARD_FACTOR)), body(Font.PLAIN, 14f), TEXT_BRIGHT, wide));
             towerStatus.add(wrapped(t("lblHexTowerSeals", String.valueOf(c.towerSeals()), String.valueOf(HexCampaign.TOWER_MAX_SEALS),
                     String.valueOf(HexCampaign.TOWER_SEAL_PERCENT), String.valueOf(HexCampaign.TOWER_SEAL_PERCENT * c.towerSeals())),
-                    body(Font.PLAIN, 14f), MUTED, width));
-            towerStatus.add(wrapped(t("lblHexTowerYourGold", p.name, String.format("%,d", p.gold)), body(Font.PLAIN, 14f),
-                    p.gold >= price ? TEXT_BRIGHT : HexTownStyle.BAD, width), "gaptop 6");
+                    body(Font.PLAIN, 14f), MUTED, wide), "gaptop 8");
             btnTowerUnlock.setVisible(true);
-            btnTowerUnlock.setEnabled(!session.isFightRunning() && c.mayUnlockTower(p.name));
+            btnTowerUnlock.setEnabled(may && c.mayUnlockTower(p.name));
         }
         towerStatus.revalidate();
+    }
+
+    private void upgradeShelves() {
+        final HexCampaign c = campaign();
+        final HexPlayer p = head();
+        if (c == null || p == null || c.shelvesFull()) {
+            return;
+        }
+        final String tier = ROMAN[c.shelfTier + 1];
+        final int cards = c.shelfSize() + HexCampaign.SHELF_TIER_CARDS;
+        if (!c.mayUpgradeShelves(p.name)) {
+            setMessage(t("lblHexNotEnoughGold"), true);
+        } else if (FOptionPane.showConfirmDialog(t("lblHexShelvesConfirm", p.name, String.format("%,d", c.shelfTierPrice()), tier,
+                String.valueOf(cards)), t("lblHexShelves"))) {
+            session.upgradeShelves(p.name);
+            setMessage(t("lblHexShelvesBought", tier, String.valueOf(cards)), false);
+        }
+        fill();
+    }
+
+    /** A head buys the town's import route for the party, after asking. */
+    private void buyImportRoute(final String forSale) {
+        final HexPlayer p = head();
+        if (p == null) {
+            return;
+        }
+        final int price = campaign().importRoutePrice(forSale);
+        if (p.gold < price) {
+            setMessage(t("lblHexNotEnoughGold"), true);
+        } else if (FOptionPane.showConfirmDialog(t("lblHexImportRouteConfirm", p.name, String.format("%,d", price), importLabel(forSale)),
+                t("lblHexTown"))) {
+            session.buyImportRoute(p.name);
+            setMessage(t("lblHexImportRouteBought", importLabel(forSale)), false);
+        }
+        fill();
     }
 
     private void unlockTower() {
