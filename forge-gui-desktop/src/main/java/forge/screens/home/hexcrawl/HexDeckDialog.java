@@ -121,6 +121,9 @@ final class HexDeckDialog {
     private final CardLayout sidePages = new CardLayout();
     private JPanel sideCards;
     private JPanel pnlSide;
+    /** The scroll panes of the deck and the sideboard: where they stand is kept when the window is built anew. */
+    private FScrollPane deckScroll;
+    private FScrollPane sideScroll;
     private final List<Pill> filterPills = new ArrayList<>();
     /** The sideboard's search, as in the shops. */
     private HexTownStyle.SearchField search;
@@ -237,6 +240,10 @@ final class HexDeckDialog {
 
     /** Builds the window in the colours of the deck shown. */
     private void rebuild(final HexDeckStats stats) {
+        // what the head searched for and where the lists stand stay: a card moved can change the deck's colours
+        final String query = search == null ? "" : search.getText();
+        final int deckAt = deckScroll == null ? 0 : deckScroll.getVerticalScrollBar().getValue();
+        final int sideAt = sideScroll == null ? 0 : sideScroll.getVerticalScrollBar().getValue();
         themeKey = themeKey(stats);
         final List<Integer> mains = stats.mainColors();
         palette = paletteOf(mains);
@@ -267,9 +274,18 @@ final class HexDeckDialog {
         root.add(footer, "h 40!");
         host.removeAll();
         host.add(root, BorderLayout.CENTER);
+        if (!query.isEmpty()) {
+            search.setText(query);
+        }
         fill();
         host.revalidate();
         host.repaint();
+        if (deckAt > 0 || sideAt > 0) {
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                deckScroll.getVerticalScrollBar().setValue(deckAt);
+                sideScroll.getVerticalScrollBar().setValue(sideAt);
+            });
+        }
     }
 
     private JPanel buildBanner(final List<Integer> mains) {
@@ -357,7 +373,8 @@ final class HexDeckDialog {
         top.add(pictures, "h 32!");
         panel.add(top);
         pnlDeck = transparent(new MigLayout("insets 0 0 0 4, gap 0 2, wrap 1, fillx", "[grow, fill]"));
-        panel.add(scroller(pnlDeck), "wmin 0, hmin 0");
+        deckScroll = scroller(pnlDeck);
+        panel.add(deckScroll, "wmin 0, hmin 0");
         return panel;
     }
 
@@ -417,7 +434,8 @@ final class HexDeckDialog {
         }
         side.add(filters);
         pnlSide = transparent(new MigLayout("insets 0 0 0 4, gap 0 2, wrap 1, fillx", "[grow, fill]"));
-        side.add(scroller(pnlSide), "wmin 0, hmin 0");
+        sideScroll = scroller(pnlSide);
+        side.add(sideScroll, "wmin 0, hmin 0");
         sideCards.add(side, TAB_SIDE);
 
         final JPanel relics = transparent(new MigLayout("insets 0, gap 0 10, wrap 1, fill", "[grow, fill]", "[][grow, fill]"));
