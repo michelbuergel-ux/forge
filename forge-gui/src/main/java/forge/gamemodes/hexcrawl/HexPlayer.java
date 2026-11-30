@@ -101,6 +101,21 @@ public class HexPlayer {
         return index == activeDeckIndex() || index < 0 || index >= decks.size() ? deck : decks.get(index).cards;
     }
 
+    /** The decks (their numbers, the one played first) whose list holds the card. */
+    public List<Integer> decksUsing(final String card) {
+        final List<Integer> using = new ArrayList<>();
+        final int active = activeDeckIndex();
+        if (deck.contains(card)) {
+            using.add(active);
+        }
+        for (int i = 0; i < decks.size(); i++) {
+            if (i != active && decks.get(i).cards.contains(card)) {
+                using.add(i);
+            }
+        }
+        return using;
+    }
+
     /** Every card the head owns: its deck and its sideboard. */
     public List<String> ownedCards() {
         final List<String> all = new ArrayList<>(deck);

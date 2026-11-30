@@ -1455,6 +1455,9 @@ final class HexTownStyle {
         private final String name;
         private final String count;
         private final String price;
+        /** A last line: which of the head's decks hold the card (null: none shown). */
+        private String decks;
+        private boolean decksUsed;
 
         CounterTile(final PaperCard card, final String name0, final int w, final Palette p0, final String count0, final String price0,
                 final TileListener listener) {
@@ -1465,6 +1468,15 @@ final class HexTownStyle {
             price = price0;
             final int faceH = (int) Math.round((w - 16) * 88 / 63.0);
             setPreferredSize(new Dimension(w, 3 + 8 + faceH + 6 + 18 + 4 + 16 + 8));
+        }
+
+        /** Shows which decks hold the card, on a line of its own under the count (gold if any does). */
+        CounterTile withDecks(final String decks0, final boolean used) {
+            decks = decks0;
+            decksUsed = used;
+            final Dimension size = getPreferredSize();
+            setPreferredSize(new Dimension(size.width, size.height + 17));
+            return this;
         }
 
         @Override
@@ -1499,6 +1511,20 @@ final class HexTownStyle {
                 g.setFont(body(Font.BOLD, 13f));
                 g.setColor(GOLD_LIGHT);
                 g.drawString(price, w - 8 - g.getFontMetrics().stringWidth(price), y + g.getFontMetrics().getAscent() - 1);
+            }
+            if (decks != null) {
+                y += 17;
+                g.setFont(body(Font.PLAIN, 11f));
+                g.setColor(decksUsed ? GOLD_LIGHT : FAINT);
+                final FontMetrics dm = g.getFontMetrics();
+                String line = decks;
+                if (dm.stringWidth(line) > w - 16) {
+                    while (line.length() > 1 && dm.stringWidth(line + "…") > w - 16) {
+                        line = line.substring(0, line.length() - 1);
+                    }
+                    line += "…";
+                }
+                g.drawString(line, 8, y + dm.getAscent());
             }
         }
     }

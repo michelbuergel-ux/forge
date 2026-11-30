@@ -198,6 +198,20 @@ final class HexTownDialog {
     private static final String SOURCE_SIDEBOARD = "sideboard";
     private String source = SOURCE_ALL;
     private final List<Pill> salePills = new ArrayList<>();
+    /** The sell page's search and filters: name and rules text, colour, kind, rarity, mana value, and the decks that hold a card. */
+    private final forge.gamemodes.hexcrawl.HexCardFilter saleFilter = new forge.gamemodes.hexcrawl.HexCardFilter();
+    private static final String USE_ALL = "all";
+    private static final String USE_NONE = "none";
+    private static final String USE_SOME = "some";
+    private String saleUse = USE_ALL;
+    /** A page's row of filters: its search, how many cards it shows, the button that clears the filters. */
+    private record FilterBar(HexTownStyle.SearchField search, JLabel count, Pill clear) { }
+    /** The filters of the sell page and of the trade page: two bars, one choice (as the pills of all, deck, sideboard). */
+    private FilterBar saleBar;
+    private FilterBar tradeBar;
+    private boolean syncingSearch;
+    /** The filter pills of the sell page, each with whether it is on. */
+    private final List<Map.Entry<Pill, java.util.function.BooleanSupplier>> saleToggles = new ArrayList<>();
     private final List<Pill> tradePills = new ArrayList<>();
 
     // trading with team mates
@@ -340,7 +354,7 @@ final class HexTownDialog {
         // the tiles' room: the page without its padding, the preview and its gap, the tiles' insets, the scroll bar
         final int tilesRoom = width - SIDEBAR_W - 4 - 2 * 24 - 20 - PREVIEW_W - 4 - scrollBarWidth() - 6;
         tileW = Math.max(100, Math.min(200, (tilesRoom - (COLUMNS - 1) * GAP) / COLUMNS));
-        counterW = (pageW - (COUNTER_COLUMNS - 1) * 14) / COUNTER_COLUMNS;
+        counterW = (pageW - scrollBarWidth() - (COUNTER_COLUMNS - 1) * 14) / COUNTER_COLUMNS; // the scroll bar beside the last column
         relicW = (pageW - 2 * GAP) / 3;
         questW = (pageW - GAP) / 2;
 
@@ -1294,8 +1308,15 @@ final class HexTownDialog {
             return true;
         }
         if (ctrl && code == java.awt.event.KeyEvent.VK_F) {
-            search.requestFocusInWindow();
+            final FilterBar bar = TAB_SELL.equals(tab) ? saleBar : TAB_TRADE.equals(tab) ? tradeBar : null;
+            (bar != null ? bar.search() : search).requestFocusInWindow();
             return true;
+        }
+        for (final FilterBar bar : new FilterBar[] { saleBar, tradeBar }) {
+            if (code == java.awt.event.KeyEvent.VK_ESCAPE && bar != null && bar.search().isFocusOwner() && !bar.search().getText().isEmpty()) {
+                bar.search().setText(""); // Escape empties the page's search first
+                return true;
+            }
         }
         if (code == java.awt.event.KeyEvent.VK_ESCAPE) {
             if (searching()) {
@@ -2021,19 +2042,174 @@ final class HexTownDialog {
     private GoldButton btnSellMarked;
 
     private JPanel buildSellPage() {
-        final JPanel page = transparent(new MigLayout("insets 0, gap 0, wrap 1, fill", "[grow, fill]", "[]14[grow, fill]"));
-        final JPanel top = transparent(new MigLayout("insets 0, gap 16, aligny bottom, fillx, hidemode 3", "[][]push[][]"));
+        final JPanel page = transparent(new MigLayout("insets 0, gap 0, wrap 1, fill", "[grow, fill]", "[]2[]12[]8[]8[]10[grow, fill]"));
+        final JPanel top = transparent(new MigLayout("insets 0, gap 14, aligny center, fillx, hidemode 3", "[]push[][]"));
         top.add(title(t("lblHexTabSell")));
-        top.add(label(t("lblHexSellHint", String.valueOf(HexCampaign.MIN_DECK_SIZE)), body(Font.PLAIN, 13f), MUTED), "gapbottom 4");
         btnSellMarked = new GoldButton(" ", GoldButton.Kind.GOLD, 13f);
         btnSellMarked.setToolTipText(t("lblHexSellMarkedTip"));
         btnSellMarked.addActionListener(e -> sellMarked());
-        top.add(btnSellMarked, "h 40!");
-        top.add(sourcePills(salePills));
-        page.add(top);
+        top.add(btnSellMarked, "h 38!, wmin pref");
+        top.add(sourcePills(salePills), "wmin pref");
+        page.add(top, "wmin 0");
+        page.add(label(t("lblHexSellHint", String.valueOf(HexCampaign.MIN_DECK_SIZE)), body(Font.PLAIN, 13f), MUTED), "wmin 0");
+        saleBar = filterBar(page);
         pnlSale = transparent(new MigLayout("insets 0 0 8 0, gap 14, wrap " + COUNTER_COLUMNS, "", "[top]"));
         page.add(scroller(pnlSale), "wmin 0, hmin 0");
         return page;
+    }
+
+    /** A pill of the sell page's filters: a click turns it on or off. */
+    private Pill saleToggle(final String text, final java.util.function.BooleanSupplier on, final Runnable flip) {
+        final Pill pill = new Pill(text);
+        pill.addActionListener(e -> {
+            flip.run();
+            fill();
+        });
+        saleToggles.add(Map.entry(pill, on));
+        return pill;
+    }
+
+    private static <T> void flip(final java.util.Set<T> set, final T value) {
+        if (!set.remove(value)) {
+            set.add(value);
+        }
+    }
+
+    /**
+     * The rows of filters over the counter: the search, the decks and the mana values; the colours and rarities; the kinds,
+     * with how many cards are shown and the button that clears it all.
+     */
+    private FilterBar filterBar(final JPanel page) {
+        final forge.gamemodes.hexcrawl.HexCardFilter f = saleFilter;
+        final JPanel first = transparent(new MigLayout("insets 0, gap 12, aligny center"));
+        final HexTownStyle.SearchField field = new HexTownStyle.SearchField(t("lblHexSaleSearch"));
+        field.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(final javax.swing.event.DocumentEvent e) {
+                onFilterSearch(field);
+            }
+
+            @Override
+            public void removeUpdate(final javax.swing.event.DocumentEvent e) {
+                onFilterSearch(field);
+            }
+
+            @Override
+            public void changedUpdate(final javax.swing.event.DocumentEvent e) {
+                onFilterSearch(field);
+            }
+        });
+        first.add(field, "w 260!, h 30!");
+        final PillTray use = new PillTray();
+        use.add(saleToggle(t("lblHexSaleUnused"), () -> USE_NONE.equals(saleUse), () -> saleUse = USE_NONE.equals(saleUse) ? USE_ALL : USE_NONE), "h 28!");
+        use.add(saleToggle(t("lblHexSaleUsed"), () -> USE_SOME.equals(saleUse), () -> saleUse = USE_SOME.equals(saleUse) ? USE_ALL : USE_SOME), "h 28!");
+        first.add(use);
+        final JLabel manaLabel = label(t("lblHexArchivistManaValue"), body(Font.PLAIN, 13f), MUTED);
+        manaLabel.setBorder(javax.swing.BorderFactory.createEmptyBorder(2, 0, 4, 2)); // room for the descenders
+        first.add(manaLabel, "w pref!, gapleft 6");
+        final PillTray mana = new PillTray();
+        for (int i = 0; i < forge.gamemodes.hexcrawl.HexCardFilter.MANA_VALUES.length; i++) {
+            final int m = i;
+            mana.add(saleToggle(forge.gamemodes.hexcrawl.HexCardFilter.MANA_VALUES[i], () -> f.manaValues.contains(m),
+                    () -> flip(f.manaValues, m)), "h 28!");
+        }
+        first.add(mana);
+        page.add(first, "wmin 0");
+
+        final JPanel second = transparent(new MigLayout("insets 0, gap 12, aligny center"));
+        final PillTray colours = new PillTray();
+        for (int i = 0; i < 7; i++) {
+            final int c = i;
+            final String text = i < 5 ? t(COLOR_KEYS[i]) : t(i == 5 ? "lblHexArchivistColorless" : "lblHexArchivistMulti");
+            colours.add(saleToggle(text, () -> f.colors.contains(c), () -> flip(f.colors, c)), "h 28!");
+        }
+        second.add(colours);
+        final PillTray rarities = new PillTray();
+        final forge.card.CardRarity[] rarityList = { forge.card.CardRarity.Common, forge.card.CardRarity.Uncommon,
+            forge.card.CardRarity.Rare, forge.card.CardRarity.MythicRare };
+        final String[] rarityKeys = { "C", "U", "R", "M" };
+        for (int i = 0; i < rarityList.length; i++) {
+            final forge.card.CardRarity r = rarityList[i];
+            rarities.add(saleToggle(t("lblHexArchivistRarity_" + rarityKeys[i]), () -> f.rarities.contains(r), () -> flip(f.rarities, r)), "h 28!");
+        }
+        second.add(rarities);
+        page.add(second, "wmin 0");
+
+        final JPanel third = transparent(new MigLayout("insets 0, gap 12, aligny center, hidemode 3"));
+        final PillTray kinds = new PillTray();
+        for (final forge.gamemodes.hexcrawl.HexCardGroups.Kind k : new forge.gamemodes.hexcrawl.HexCardGroups.Kind[] {
+                forge.gamemodes.hexcrawl.HexCardGroups.Kind.CREATURE, forge.gamemodes.hexcrawl.HexCardGroups.Kind.PLANESWALKER,
+                forge.gamemodes.hexcrawl.HexCardGroups.Kind.INSTANT, forge.gamemodes.hexcrawl.HexCardGroups.Kind.SORCERY,
+                forge.gamemodes.hexcrawl.HexCardGroups.Kind.ARTIFACT, forge.gamemodes.hexcrawl.HexCardGroups.Kind.ENCHANTMENT,
+                forge.gamemodes.hexcrawl.HexCardGroups.Kind.LAND }) {
+            kinds.add(saleToggle(t(k.labelKey()), () -> f.kinds.contains(k), () -> flip(f.kinds, k)), "h 28!");
+        }
+        third.add(kinds);
+        final JLabel count = label(" ", body(Font.PLAIN, 13f), MUTED);
+        third.add(count, "gapleft 6");
+        final Pill clear = new Pill(t("lblHexSaleClear"));
+        clear.addActionListener(e -> {
+            f.clear();
+            saleUse = USE_ALL;
+            setFilterSearch("");
+            fill();
+        });
+        third.add(clear, "h 28!");
+        page.add(third, "wmin 0");
+        return new FilterBar(field, count, clear);
+    }
+
+    /** Typed into one page's search: the filter searches for it, and the other page's field shows it too. */
+    private void onFilterSearch(final HexTownStyle.SearchField field) {
+        if (syncingSearch) {
+            return;
+        }
+        saleFilter.query = field.getText();
+        setFilterSearch(field.getText());
+        fill();
+    }
+
+    private void setFilterSearch(final String text) {
+        syncingSearch = true;
+        try {
+            for (final FilterBar bar : new FilterBar[] { saleBar, tradeBar }) {
+                if (bar != null && !bar.search().getText().equals(text)) {
+                    bar.search().setText(text);
+                }
+            }
+        } finally {
+            syncingSearch = false;
+        }
+        saleFilter.query = text;
+    }
+
+    /** A page's filter pills, count and clear button as the filter stands: all, or so many of all. */
+    private void showFilterBar(final FilterBar bar, final int shown, final int all) {
+        for (final Map.Entry<Pill, java.util.function.BooleanSupplier> e : saleToggles) {
+            e.getKey().setActive(e.getValue().getAsBoolean());
+        }
+        final boolean filtered = !saleFilter.isEmpty() || !USE_ALL.equals(saleUse);
+        bar.clear().setVisible(filtered);
+        bar.count().setText(filtered ? t("lblHexSaleShown", String.valueOf(shown), String.valueOf(all))
+                : t("lblHexSaleShownAll", String.valueOf(all)));
+    }
+
+    /** The line of a counter tile that says which decks hold the card, and its tooltip. */
+    private void showDecks(final CounterTile tile, final HexPlayer p, final String card) {
+        final List<String> holding = decksHolding(p, card);
+        final String line = holding.isEmpty() ? t("lblHexSaleInNoDeck") : t("lblHexSaleInDecks", String.join(", ", holding));
+        tile.withDecks(line, !holding.isEmpty());
+        tile.setToolTipText(card + " – " + line);
+    }
+
+    /** The decks of the head that hold the card: their names, the one played first ("Main" for an older save's only deck). */
+    private List<String> decksHolding(final HexPlayer p, final String card) {
+        final List<String> names = new ArrayList<>();
+        for (final int i : p.decksUsing(card)) {
+            final String name = p.deckName(i);
+            names.add(name == null ? t("lblHexDeckMain") : name);
+        }
+        return names;
     }
 
     /** One row of the counter: a card name and whether the copies are in the sideboard. */
@@ -2084,12 +2260,26 @@ final class HexTownDialog {
         return rows;
     }
 
+    /** The sell page's rows that pass its search and filters. */
+    private List<SaleRow> filteredSaleRows(final HexPlayer p, final List<SaleRow> rows) {
+        final List<SaleRow> result = new ArrayList<>();
+        for (final SaleRow row : rows) {
+            final boolean used = !p.decksUsing(row.card()).isEmpty();
+            if (saleFilter.matches(content.getCard(row.card())) && (USE_ALL.equals(saleUse) || used == USE_SOME.equals(saleUse))) {
+                result.add(row);
+            }
+        }
+        return result;
+    }
+
     private String copies(final SaleRow row) {
         return t(row.sideboard() ? "lblHexCountSideboard" : "lblHexCountDeck", String.valueOf(row.copies()));
     }
 
     private void fillDeck(final HexPlayer p) {
-        final List<SaleRow> rows = shownRows(p, salePills);
+        final List<SaleRow> all = shownRows(p, salePills);
+        final List<SaleRow> rows = filteredSaleRows(p, all);
+        showFilterBar(saleBar, rows.size(), all.size());
         final List<String> marked = campaign().markedForSale(p);
         int markedCopies = 0;
         for (final String card : marked) {
@@ -2098,7 +2288,7 @@ final class HexTownDialog {
         btnSellMarked.setVisible(markedCopies > 0);
         btnSellMarked.setText(t("lblHexSellMarked", String.valueOf(markedCopies), String.valueOf(campaign().markedSaleValue(p))));
         btnSellMarked.setEnabled(!session.isFightRunning());
-        final String shown = p.name + '/' + rows + '/' + marked;
+        final String shown = p.name + '/' + rows + '/' + marked + '/' + p.decks.size() + '/' + p.activeDeck + '/' + decksSignature(p);
         if (shown.equals(saleShown)) {
             return;
         }
@@ -2122,11 +2312,20 @@ final class HexTownDialog {
                             sell(row);
                         }
                     });
-            tile.setToolTipText(row.card());
+            showDecks(tile, p, row.card());
             pnlSale.add(tile);
         }
         pnlSale.revalidate();
         pnlSale.repaint();
+    }
+
+    /** What the head's other decks hold, for knowing when the counter has to be drawn anew. */
+    private static String decksSignature(final HexPlayer p) {
+        final StringBuilder sb = new StringBuilder();
+        for (final forge.gamemodes.hexcrawl.HexDeck d : p.decks) {
+            sb.append(d.name).append(':').append(d.cards.size()).append(';');
+        }
+        return sb.toString();
     }
 
     private void sell(final SaleRow row) {
@@ -2170,8 +2369,12 @@ final class HexTownDialog {
     private String tradeRelicsShown;
 
     private JPanel buildTradePage() {
-        final JPanel page = transparent(new MigLayout("insets 0, gap 0, wrap 1, fill", "[grow, fill]", "[]14[]8[]8[]12[grow, fill]"));
-        page.add(title(t("lblHexTabTrade")));
+        final JPanel page = transparent(new MigLayout("insets 0, gap 0, wrap 1, fill", "[grow, fill]",
+                "[]14[]8[]8[]12[]8[]8[]10[grow, fill]"));
+        final JPanel head = transparent(new MigLayout("insets 0, gap 14, aligny center, fillx", "[]push[]"));
+        head.add(title(t("lblHexTabTrade")));
+        head.add(sourcePills(tradePills), "wmin pref");
+        page.add(head, "wmin 0");
         final JPanel row = transparent(new MigLayout("insets 0, gap 10, aligny center"));
         row.add(label(t("lblHexTradeTo"), body(Font.PLAIN, 14f), MUTED));
         row.add(mateTray);
@@ -2205,10 +2408,8 @@ final class HexTownDialog {
         // the relics the head wears: one may go to the mate if the mate's slot for it is free
         pnlTradeRelics = transparent(new MigLayout("insets 0, gap 10, aligny center, wrap 4"));
         page.add(pnlTradeRelics, "gaptop 4");
-        final JPanel hint = transparent(new MigLayout("insets 0, gap 16, aligny center, fillx", "[]push[]"));
-        hint.add(label(t("lblHexTradeHint"), body(Font.PLAIN, 13f), MUTED));
-        hint.add(sourcePills(tradePills));
-        page.add(hint);
+        page.add(label(t("lblHexTradeHint"), body(Font.PLAIN, 13f), MUTED), "wmin 0");
+        tradeBar = filterBar(page);
         pnlTrade = transparent(new MigLayout("insets 0 0 8 0, gap 14, wrap " + COUNTER_COLUMNS, "", "[top]"));
         page.add(scroller(pnlTrade), "wmin 0, hmin 0");
         return page;
@@ -2281,8 +2482,10 @@ final class HexTownDialog {
             matePills.get(i).setActive(mates.get(i).equals(mate));
         }
         fillTradeRelics(p);
-        final List<SaleRow> rows = shownRows(p, tradePills);
-        final String shown = p.name + '/' + rows;
+        final List<SaleRow> all = shownRows(p, tradePills);
+        final List<SaleRow> rows = filteredSaleRows(p, all);
+        showFilterBar(tradeBar, rows.size(), all.size());
+        final String shown = p.name + '/' + rows + '/' + p.decks.size() + '/' + p.activeDeck + '/' + decksSignature(p);
         if (shown.equals(tradeShown)) {
             return;
         }
@@ -2299,7 +2502,7 @@ final class HexTownDialog {
                             give(row);
                         }
                     });
-            tile.setToolTipText(row.card());
+            showDecks(tile, p, row.card());
             pnlTrade.add(tile);
         }
         pnlTrade.revalidate();
