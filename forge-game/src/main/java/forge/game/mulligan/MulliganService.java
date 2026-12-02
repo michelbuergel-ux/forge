@@ -41,7 +41,9 @@ public class MulliganService {
         }
 
         // CR 810.5: in Two-Headed Giant the first mulligan is free, also for a team of one head
-        boolean firstMullFree = game.getPlayers().size() > 2 || game.getRules().hasAppliedVariant(GameType.Brawl)
+        boolean firstMullFree = game.getPlayers().size() > 2
+                || game.getRules().hasAppliedVariant(GameType.Brawl)
+                || game.getRules().getGameType() == GameType.RogueCommander
                 || game.getRules().hasSharedTeamTurns();
 
         for (Player player : whoCanMulligan) {
@@ -91,7 +93,7 @@ public class MulliganService {
                 boolean keep = !mulligan.canMulligan() ||
                         p.getController().mulliganKeepHand(
                                 firstPlayer,
-                                mulligan.tuckCardsDuringMulligan()
+                                mulligan.cardsToBottomIfKept()
                         );
 
                 if (game.isGameOver()) {

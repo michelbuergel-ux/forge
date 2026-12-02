@@ -348,6 +348,9 @@ public class FDeckEditor extends TabPageScreen<FDeckEditor> {
     public static DeckEditorConfig EditorConfigTinyLeaders = new GameTypeDeckEditorConfig(GameType.TinyLeaders,
             new FileDeckController<>(FModel.getDecks().getTinyLeaders(), Deck::new, DeckPreferences::setTinyLeadersDeck))
             .setCardFilter(DeckFormat.TinyLeaders.isLegalCardPredicate());
+    public static DeckEditorConfig EditorConfigDuelCommander = new GameTypeDeckEditorConfig(GameType.DuelCommander,
+            new FileDeckController<>(FModel.getDecks().getCommander(), Deck::new, DeckPreferences::setCommanderDeck))
+            .setCardFilter(DeckFormat.DuelCommander.isLegalCardPredicate());
 
     public static DeckEditorConfig EditorConfigBrawl = new GameTypeDeckEditorConfig(GameType.Brawl,
             new FileDeckController<>(FModel.getDecks().getBrawl(), Deck::new, DeckPreferences::setBrawlDeck))
@@ -1783,7 +1786,7 @@ public class FDeckEditor extends TabPageScreen<FDeckEditor> {
         }
 
         private void confirmCommander(PaperCard card, PaperCard partnerOf, Runnable place) {
-            String warning = getCommanderFormat().getIllegalCommanderWarning(card, partnerOf);
+            String warning = getCommanderFormat().getIllegalCommanderWarning(parentScreen.getDeck(), card, partnerOf);
             if (warning == null) {
                 place.run();
                 return;

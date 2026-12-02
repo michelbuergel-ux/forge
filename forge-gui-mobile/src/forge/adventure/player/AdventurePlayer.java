@@ -86,6 +86,7 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
     private boolean announceFantasy = false;
     private boolean usingCustomDeck = false;
     private boolean announceCustom = false;
+    private boolean announceExcludedStarterCards = false;
 
     // Signals
     final SignalList onLifeTotalChangeList = new SignalList();
@@ -121,6 +122,7 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
         //Reset all properties HERE.
         fantasyMode = false;
         announceFantasy = false;
+        announceExcludedStarterCards = false;
         usingCustomDeck = false;
         adventureMode = null;
         modifiers.clear();
@@ -172,6 +174,7 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
         this.maxDeckCount = Math.max(Math.min(this.maxDeckCount, 99), 20);
 
         clearDecks(); // Reset the empty decks to now already have the commander in the command zone.
+        announceExcludedStarterCards = CardUtil.keepAllowedPrints(startingDeck);
         deck = startingDeck;
         decks.set(0, deck);
 
@@ -253,7 +256,7 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
     }
 
     public void updateDifficulty(DifficultyData diff) {
-        maxLife = diff.startingLife;
+        maxLife = diff.startingLife + getModifiersMaxLifeBonus();
         this.difficultyData.startingShards = diff.startingShards;
         this.difficultyData.startingLife = diff.startingLife;
         this.difficultyData.startingMoney = diff.startingMoney;
@@ -355,8 +358,52 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
     }
 
     public void setModifiers(Map<String, String> chosen) {
+        int oldMaxLifeBonus = getModifiersMaxLifeBonus();
         modifiers.clear();
         modifiers.putAll(chosen);
+        gold = Math.min(gold, getMaxGold());
+        onGoldChangeList.emit();
+        changeMaxLifeAndLife(getModifiersMaxLifeBonus() - oldMaxLifeBonus);
+    }
+
+    private int getModifiersMaxLifeBonus() {
+        return getActiveModifiers().stream().mapToInt(modifier -> modifier.maxLifeBonus).sum();
+    }
+
+    /** Takes the max life the chosen modifiers cost for losing a fight. */
+    public void loseModifierMaxLife() {
+        changeMaxLifeAndLife(-getActiveModifiers().stream().mapToInt(modifier -> modifier.maxLifeLostOnDefeat).sum());
+    }
+
+    /** Changes max life and life by the same amount, keeping both at 1 or more. */
+    private void changeMaxLifeAndLife(int amount) {
+        if (amount == 0)
+            return;
+        maxLife = Math.max(1, maxLife + amount);
+        life = Math.max(1, life + amount);
+        onLifeTotalChangeList.emit();
+    }
+
+    /** @return the most gold the chosen modifiers let the player hold, or Integer.MAX_VALUE when none sets a limit */
+    private int getMaxGold() {
+        return getActiveModifiers().stream().filter(modifier -> modifier.maxGold >= 0)
+                .mapToInt(modifier -> modifier.maxGold).min().orElse(Integer.MAX_VALUE);
+    }
+
+    /** @return how much more gold the player can gain, or Integer.MAX_VALUE when no modifier limits it */
+    public int getGoldRoom() {
+        int max = getMaxGold();
+        return max == Integer.MAX_VALUE ? max : Math.max(0, max - gold);
+    }
+
+    /** @return whether any chosen modifier has the rule */
+    public boolean hasModifierRule(Predicate<ModifierData> rule) {
+        return getActiveModifiers().stream().anyMatch(rule);
+    }
+
+    /** @return whether every chosen RarityLimit and ColorLimit modifier allows the card */
+    public boolean modifiersAllowCard(PaperCard card) {
+        return getActiveModifiers().stream().allMatch(modifier -> modifier.allowedCards(modifiers.get(modifier.name)).test(card));
     }
 
     /** @return the plane's modifiers that this run has turned on, in the plane's order */
@@ -845,6 +892,7 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
         announceFantasy = data.containsKey("announceFantasy") && data.readBool("announceFantasy");
         usingCustomDeck = data.containsKey("usingCustomDeck") && data.readBool("usingCustomDeck");
         announceCustom = data.containsKey("announceCustom") && data.readBool("announceCustom");
+        announceExcludedStarterCards = data.containsKey("announceExcludedStarterCards") && data.readBool("announceExcludedStarterCards");
         if (migration) {
             getCurrentGameStage().setExtraAnnouncement(Forge.getLocalizer().getMessage("lblDataMigrationMsg"));
         }
@@ -885,6 +933,7 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
         data.store("announceFantasy", announceFantasy);
         data.store("usingCustomDeck", usingCustomDeck);
         data.store("announceCustom", announceCustom);
+        data.store("announceExcludedStarterCards", announceExcludedStarterCards);
 
         data.store("worldPosX", worldPosX);
         data.store("worldPosY", worldPosY);
@@ -1075,7 +1124,7 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
     }
 
     private void addGold(int goldCount) {
-        gold += goldCount;
+        gold = Math.min(gold + goldCount, getMaxGold());
         onGoldChangeList.emit();
     }
 
@@ -1175,7 +1224,7 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
     }
 
     public void takeGold(int price) {
-        gold -= price;
+        gold = Math.min(gold - price, getMaxGold());
         onGoldChangeList.emit();
         //play sfx
         SoundSystem.instance.play(SoundEffectType.CoinsDrop, false);
@@ -1238,6 +1287,14 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
 
     public void clearAnnounceCustom() {
         announceCustom = false;
+    }
+
+    public boolean hasAnnounceExcludedStarterCards() {
+        return announceExcludedStarterCards;
+    }
+
+    public void clearAnnounceExcludedStarterCards() {
+        announceExcludedStarterCards = false;
     }
 
     public boolean hasColorView() {
@@ -1346,7 +1403,7 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
         }
 
         float townPriceModifier = currentLocationChanges == null ? 1f : currentLocationChanges.getTownPriceModifier();
-        return (int) (basePrice * (2.0f - townPriceModifier));
+        return Math.min((int) (basePrice * (2.0f - townPriceModifier)), getGoldRoom());
     }
 
     /**
@@ -1688,6 +1745,8 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
 
     /** Adds deck slots up to the maximum while searching, so a returned index is always valid. */
     private int findEmptyDeckSlot() {
+        if (hasModifierRule(modifier -> modifier.singleDeck))
+            return isEmptyDeck(selectedDeckIndex) ? selectedDeckIndex : -1;
         for (int i = 0; i < maxDeckCount; i++) {
             if (i >= getDeckCount()) addDeck();
             if (isEmptyDeck(i))

@@ -22,6 +22,8 @@ import com.google.common.collect.*;
 import forge.ai.AiCardMemory.MemorySet;
 import forge.ai.ability.ProtectAi;
 import forge.ai.ability.TokenAi;
+import forge.ai.simulation.OpeningHand;
+import forge.ai.simulation.RampPlan;
 import forge.card.CardStateName;
 import forge.card.CardType;
 import forge.card.ColorSet;
@@ -930,6 +932,21 @@ public class ComputerUtil {
             }
             // Otherwise, continue to choose permanents to sacrifice to avoid dying
         }
+
+        if ("Scapeshift".equals(host.getName()) && RampPlan.valakutAccessible(ai)) {
+            // Keep the payoff and the existing Mountains needed for the fetched Mountains to trigger it.
+            remaining.removeIf(c -> c.getName().startsWith("Valakut"));
+            final CardCollection mountains = CardLists.filter(remaining, c -> c.getType().hasSubtype("Mountain"));
+            for (int i = 0; i < RampPlan.scapeshiftMountainsToKeep(ai) && !mountains.isEmpty(); i++) {
+                final Card keep = ComputerUtilCard.getBestLandAI(mountains);
+                if (keep == null) {
+                    break;
+                }
+                remaining.remove(keep);
+                mountains.remove(keep);
+            }
+        }
+
         boolean exceptSelf = "ExceptSelf".equals(source.getParam("AILogic"));
         boolean removedSelf = false;
 
@@ -972,8 +989,9 @@ public class ComputerUtil {
                     sacThreshold = considerSacThreshold;
                 }
 
-                if (c.hasSVar("SacMe") || ComputerUtilCard.evaluateCreature(c) < sacThreshold) {
-                    return true;
+                if (c.hasSVar("SacMe") || ComputerUtilCard.evaluateCreature(c) < sacThreshold
+                        || source.isKeyword(Keyword.DEVOUR) && forge.ai.simulation.ElfLoop.devourAll(ai, source.getHostCard())) {
+                    return true; // a Predator Dragon that kills this turn eats the whole board
                 }
 
                 if (ComputerUtilCard.hasActiveUndyingOrPersist(c)) {
@@ -984,7 +1002,10 @@ public class ComputerUtil {
             });
         }
 
-        final int max = Math.min(remaining.size(), amount);
+        int max = Math.min(remaining.size(), amount);
+        if ("Scapeshift".equals(host.getName()) && RampPlan.valakutAccessible(ai)) {
+            max = Math.min(max, RampPlan.scapeshiftLandsToSacrifice(ai));
+        }
 
         if (exceptSelf && max < remaining.size()) {
             removedSelf = remaining.remove(host);
@@ -1081,7 +1102,9 @@ public class ComputerUtil {
                 }
 
                 sa.setActivatingPlayer(controller);
-                if (!(sa.canPlay() && ComputerUtilCost.canPayCost(sa, controller, false))) {
+                // Paying the cost can sacrifice a permanent for mana, which asks whether that permanent is
+                // threatened, which predicts combat, which asks canRegenerate again: guard against that loop (#13121)
+                if (!ComputerUtil.protectRecursion(sa, () -> sa.canPlay() && ComputerUtilCost.canPayCost(sa, controller, false), false)) {
                     continue;
                 }
 
@@ -2182,8 +2205,14 @@ public class ComputerUtil {
             return finalHandSize;
         }
 
+        // When cards will be bottomed, PlayerControllerAi checks the actual retained hand after choosing them.
+        if (cardsToReturn == 0 && OpeningHand.hasOnlyLandsAndCreatureAuras(handList)) {
+            return 0; // the classic mulligan path must not count creature Auras as playable without a creature (#12929)
+        }
+
+        // a free artifact stands in for a land only if it makes mana with nothing else: not a Memnite or a Mox Diamond
         final CardCollectionView lands = CardLists.filter(handList, c -> c.getManaCost().getCMC() <= 0 && !c.hasSVar("NeedsToPlay")
-                && (c.isLand() || c.isArtifact()));
+                && (c.isLand() || c.isArtifact() && OpeningHand.isFreeManaSource(c)));
 
         final int handSize = handList.size();
         final int landSize = lands.size();
@@ -3426,17 +3455,29 @@ public class ComputerUtil {
         return c.getGame().getReplacementHandler().cantHappenCheck(ReplacementType.Moved, repParams);
     }
 
+    // The prediction below can check whether a cost is payable (a regeneration or transform ability, a pump), and
+    // paying it can pick a permanent to sacrifice for mana, which asks this question again (#13121). The outermost
+    // question gets its full answer; a question asked from inside it assumes the card is not threatened.
+    private static final ThreadLocal<Boolean> CHECKING_THREATENED_SACRIFICE = new ThreadLocal<>();
+
     public static boolean shouldSacrificeThreatenedCard(Player ai, Card c, SpellAbility sa) {
         if (!ai.getController().isAI()) {
             return false; // only makes sense for actual AI decisions
         } else if (sa != null && sa.getApi() == ApiType.Regenerate && sa.getHostCard().equals(c)) {
             return false; // no use in sacrificing a card in an attempt to regenerate it
+        } else if (Boolean.TRUE.equals(CHECKING_THREATENED_SACRIFICE.get())) {
+            return false; // already inside this check: stop the loop
         }
-        Combat combat = ai.getGame().getCombat();
-        boolean isThreatened = (c.isCreature() && ComputerUtil.predictCreatureWillDieThisTurn(ai, c, sa, false)
-                && !ComputerUtilCombat.willOpposingCreatureDieInCombat(ai, c, combat) && !ComputerUtilCombat.isDangerousToSacInCombat(ai, c, combat))
-                || (!c.isCreature() && ComputerUtil.predictThreatenedObjects(ai, sa).contains(c));
-        return isThreatened;
+        CHECKING_THREATENED_SACRIFICE.set(Boolean.TRUE);
+        try {
+            Combat combat = ai.getGame().getCombat();
+            boolean isThreatened = (c.isCreature() && ComputerUtil.predictCreatureWillDieThisTurn(ai, c, sa, false)
+                    && !ComputerUtilCombat.willOpposingCreatureDieInCombat(ai, c, combat) && !ComputerUtilCombat.isDangerousToSacInCombat(ai, c, combat))
+                    || (!c.isCreature() && ComputerUtil.predictThreatenedObjects(ai, sa).contains(c));
+            return isThreatened;
+        } finally {
+            CHECKING_THREATENED_SACRIFICE.remove();
+        }
     }
 
     // some AI checks can lead to loops depending on the boardstate
@@ -3450,11 +3491,14 @@ public class ComputerUtil {
                 unskip = true;
             }
         }
-        T result = loopableMethod.get();
-        if (unskip) {
-            sa.setSkip(false);
+        try {
+            return loopableMethod.get();
+        } finally {
+            // also on an exception, or the ability would stay skipped for the rest of the game
+            if (unskip) {
+                sa.setSkip(false);
+            }
         }
-        return result;
     }
 
     /**

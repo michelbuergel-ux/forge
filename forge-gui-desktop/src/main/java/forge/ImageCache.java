@@ -449,7 +449,8 @@ public class ImageCache {
 
         boolean noBorder = !useArtCrop && !isPreferenceEnabled(ForgePreferences.FPref.UI_RENDER_BLACK_BORDERS);
         boolean fetcherEnabled = isPreferenceEnabled(ForgePreferences.FPref.UI_ENABLE_ONLINE_IMAGE_FETCHER);
-        boolean isPlaceholder = (original == null) && fetcherEnabled;
+        // Custom cards are not fetched, so their rendered images can be cached.
+        boolean isPlaceholder = (original == null) && fetcherEnabled && (ipc == null || !ipc.getRules().isCustom());
         String setCode = imageKey.split("/")[0].trim().toUpperCase();
 
         // If the user has indicated that they prefer Forge NOT render a black border, round the image corners
@@ -582,10 +583,12 @@ public class ImageCache {
         if (1 == bestFitScale) {
             result = original;
         } else {
-            // a card panel can be squeezed to almost nothing while a layout changes; the scaler
-            // refuses targets below 3x3 pixels, which used to end in an error dialog
-            int destWidth  = Math.max(3, (int)(original.getWidth()  * bestFitScale));
-            int destHeight = Math.max(3, (int)(original.getHeight() * bestFitScale));
+            int destWidth  = (int)(original.getWidth()  * bestFitScale);
+            int destHeight = (int)(original.getHeight() * bestFitScale);
+            if (!isSupportedImageSize(destWidth, destHeight)) {
+                // keeping the aspect ratio can shrink one side below what the resampler accepts
+                return null;
+            }
 
             ResampleOp resampler = new ResampleOp(destWidth, destHeight);
             result = resampler.filter(original, null);

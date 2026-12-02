@@ -26,6 +26,7 @@ import forge.game.card.CardLists;
 import forge.game.card.CardView;
 import forge.game.combat.AttackingBand;
 import forge.game.combat.Combat;
+import forge.game.combat.CombatExplainer;
 import forge.game.combat.CombatUtil;
 import forge.game.event.GameEventCombatUpdate;
 import forge.game.keyword.Keyword;
@@ -34,10 +35,12 @@ import forge.game.staticability.StaticAbilityMustAttack;
 import forge.game.zone.ZoneType;
 import forge.gamemodes.match.Selection;
 import forge.gui.events.UiEventAttackerDeclared;
+import forge.gui.util.SOptionPane;
 import forge.player.PlayerControllerHuman;
 import forge.trackable.TrackableObject;
 import forge.util.ITriggerEvent;
 import forge.util.Localizer;
+import forge.util.ThreadUtil;
 import forge.util.collect.FCollectionView;
 
 import java.util.ArrayList;
@@ -61,6 +64,8 @@ public class InputAttack extends InputSyncronizedBase {
     private final Player playerAttacks;
     private AttackingBand activeBand = null;
     private boolean potentialBanding;
+    // why the last selected creature(s) couldn't be declared as attacker, shown with the prompt
+    private String rejectionReason = null;
 
     public InputAttack(PlayerControllerHuman controller, Player attacks0, Combat combat0) {
         super(controller);
@@ -106,6 +111,22 @@ public class InputAttack extends InputSyncronizedBase {
     protected final void onOk() {
         if (isWaitingForMates()) {
             return; // OK said already: waiting for the team mates
+        }
+        // only refused when this player can make the attack legal with their own creatures (CR 805.10b)
+        final List<String> invalidReasons = CombatExplainer.explainInvalidAttack(combat, playerAttacks);
+        if (!invalidReasons.isEmpty()) {
+            final String attackErrors = String.join("\n", invalidReasons);
+            //must run in game thread to prevent problems for mobile game
+            ThreadUtil.invokeInGameThread(() -> {
+                final Localizer localizer = Localizer.getInstance();
+                final String title = localizer.getMessage("lblCombatDeclareAttackersStep");
+                final List<String> options = List.of(localizer.getMessage("lblOK"), localizer.getMessage("lblShowLegalAttacks"));
+                // only suggest legal attacks when asked for, closing the dialog counts as OK
+                if (getController().getGui().showOptionDialog(attackErrors, title, SOptionPane.WARNING_ICON, options, 0) == 1) {
+                    getController().getGui().message(CombatExplainer.suggestLegalAttacks(combat, playerAttacks), title);
+                }
+            });
+            return;
         }
         // Propaganda costs could have been paid here.
         // with team mates attacking at the same time the OK waits for theirs, and may be taken back until then
@@ -178,6 +199,7 @@ public class InputAttack extends InputSyncronizedBase {
         if (isWaitingForMates()) {
             return; // take the OK back first
         }
+        rejectionReason = null;
         if (defenders.contains(selected)) {
             setCurrentDefender(selected);
         } else {
@@ -191,6 +213,7 @@ public class InputAttack extends InputSyncronizedBase {
             return false; // take the OK back first
         }
         disablePrompt();
+        rejectionReason = null;
         final List<Card> att = combat.getAttackers();
         if (triggerEvent != null && triggerEvent.getButton() == 3 && att.contains(card)) {
             undeclareAttacker(card);
@@ -257,16 +280,26 @@ public class InputAttack extends InputSyncronizedBase {
             }
 
             declareAttacker(card);
+            final List<String> reasons = new ArrayList<>();
             if (otherCardsToSelect != null) {
                 for (Card c : otherCardsToSelect) {
                     if (CombatUtil.canAttack(c, currentDefender)) {
                         declareAttacker(c);
+                    } else if (playerAttacks.getZone(ZoneType.Battlefield).contains(c) && c.isCreature()) {
+                        reasons.add(CombatExplainer.whyCantAttack(c, currentDefender));
                     }
                 }
             }
+            rejectionReason = reasons.isEmpty() ? null : String.join("\n", reasons);
 
             updateMessage();
             return true;
+        }
+
+        if (playerAttacks.getZone(ZoneType.Battlefield).contains(card) && card.isCreature()) {
+            rejectionReason = CombatExplainer.whyCantAttack(card, currentDefender);
+            updateMessage();
+            return false;
         }
 
         updatePrompt();
@@ -314,6 +347,7 @@ public class InputAttack extends InputSyncronizedBase {
 
     private void setCurrentDefender(final GameEntity def) {
         currentDefender = def;
+        rejectionReason = null;
         if (def != null) {
             potentialBanding = isBandingPossible();
         }
@@ -356,6 +390,9 @@ public class InputAttack extends InputSyncronizedBase {
         String message = localizer.getMessage("lblSelectAttackCreatures") + " " + currentDefender + " " + localizer.getMessage("lblSelectAttackTarget");
         if (potentialBanding) {
             message += localizer.getMessage("lblSelectBandingTarget");
+        }
+        if (rejectionReason != null) {
+            message += "\n\n" + rejectionReason;
         }
         showMessage(message);
 
