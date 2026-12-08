@@ -505,7 +505,9 @@ public final class HexBattle {
         final HexFight fight = new HexFight(campaign, enc, onAborted);
         // a guest who drops out is played by the AI until they are back
         forge.gamemodes.net.server.FServerManager.getInstance().setAiStandInWhileDisconnected(true);
+        keepDecisions(session.getCampaign());
         final Runnable hook = () -> {
+            forge.player.CampaignAutoDecisions.deactivate();
             if (fight.isAborted()) {
                 fight.endWithoutResult(); // the host broke it off: no result
                 return;
@@ -515,9 +517,25 @@ public final class HexBattle {
             final Result result = resultOf(fight, match == null ? null : match.getGame());
             onFinished.finished(result, fight.end(result));
         };
-        holder[0] = lobby.startPreparedMatch(createRules(campaign), players, humanSeats, hook, HexMusic.fightPlaylist(campaign, enc));
+        try {
+            holder[0] = lobby.startPreparedMatch(createRules(campaign), players, humanSeats, hook, HexMusic.fightPlaylist(campaign, enc));
+        } catch (final RuntimeException | Error e) {
+            forge.player.CampaignAutoDecisions.deactivate();
+            throw e;
+        }
         fight.begin(holder[0].getGame());
         return holder[0];
+    }
+
+    /**
+     * During the fight the auto-yields and "Always Yes"/"Always No" decisions of the heads are those kept with the
+     * campaign (and saved with it): set once, they hold for all of its fights. A guest's own come from the host.
+     */
+    private static void keepDecisions(final HexCampaign campaign) {
+        forge.player.CampaignAutoDecisions.activate(head -> {
+            final HexPlayer p = campaign.player(head);
+            return p == null ? null : p.autoDecisions();
+        }, null);
     }
 
     /**
@@ -539,7 +557,9 @@ public final class HexBattle {
         }
         final HostedMatch match = GuiBase.getInterface().hostMatch();
         final HexFight fight = new HexFight(campaign, enc, onAborted);
+        keepDecisions(campaign);
         match.setEndGameHook(() -> {
+            forge.player.CampaignAutoDecisions.deactivate();
             if (fight.isAborted()) {
                 fight.endWithoutResult();
                 return;
@@ -547,7 +567,12 @@ public final class HexBattle {
             final Result result = resultOf(fight, match.getGame());
             onFinished.finished(result, fight.end(result));
         });
-        match.startMatch(createRules(campaign), null, players, guis, HexMusic.fightPlaylist(campaign, enc));
+        try {
+            match.startMatch(createRules(campaign), null, players, guis, HexMusic.fightPlaylist(campaign, enc));
+        } catch (final RuntimeException | Error e) {
+            forge.player.CampaignAutoDecisions.deactivate();
+            throw e;
+        }
         fight.begin(match.getGame());
         return match;
     }

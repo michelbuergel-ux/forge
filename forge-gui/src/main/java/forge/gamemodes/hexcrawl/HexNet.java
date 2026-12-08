@@ -29,7 +29,7 @@ public final class HexNet {
      * Changes whenever the campaign's network messages change; host and guests have to use
      * the same build. Shown as a warning when they differ.
      */
-    public static final String BUILD_ID = "hex-2026-11-02";
+    public static final String BUILD_ID = "hex-2026-12-08";
 
     private static volatile String buildId;
 
@@ -81,6 +81,7 @@ public final class HexNet {
     public static void leave() {
         final IRemote s = server;
         setServer(null);
+        forge.player.CampaignAutoDecisions.deactivate(); // no more campaign decisions (see HexSession#keepOwnDecisions)
         if (s instanceof forge.gamemodes.net.client.FGameClient client) {
             client.close();
         }

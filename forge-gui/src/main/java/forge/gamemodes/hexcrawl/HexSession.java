@@ -871,11 +871,28 @@ public class HexSession {
                 pings.putAll(s.pings);
             }
             fightRunning = s.fightRunning;
+            keepOwnDecisions();
             hostBuild = s.buildId;
             // the host's clock, counted down on this computer from now on
             voteDeadline = s.voteSecondsLeft < 0 ? 0 : System.currentTimeMillis() + s.voteSecondsLeft * 1000L;
         }
         changed();
+    }
+
+    /**
+     * Guest: this program's auto-yields and "Always Yes"/"Always No" decisions, kept for the whole campaign. The host
+     * saves them with its head (it learns each change during the fight) and sends them back with the campaign; they
+     * are taken from there between fights, while in a fight they change only here.
+     */
+    private final forge.player.CampaignAutoDecisions.Decisions ownDecisions = new forge.player.CampaignAutoDecisions.Decisions();
+
+    private void keepOwnDecisions() {
+        final HexPlayer me = campaign == null ? null : campaign.player(myHead);
+        if (!fightRunning) {
+            ownDecisions.replaceWith(me == null ? null : me.autoDecisions());
+        }
+        final String head = myHead;
+        forge.player.CampaignAutoDecisions.activate(name -> name.equals(head) ? ownDecisions : null, head);
     }
 
     private void changed() {

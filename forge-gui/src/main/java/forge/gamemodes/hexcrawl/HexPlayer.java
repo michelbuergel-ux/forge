@@ -77,7 +77,21 @@ public class HexPlayer {
     public HexHeadStats stats = new HexHeadStats();
     public HexHeadStats totalStats = new HexHeadStats();
 
+    /**
+     * The head's auto-yields and "Always Yes"/"Always No" trigger decisions, kept for the whole campaign (see
+     * CampaignAutoDecisions). Missing in older saves.
+     */
+    public forge.player.CampaignAutoDecisions.Decisions autoDecisions = new forge.player.CampaignAutoDecisions.Decisions();
+
     public HexPlayer() { }
+
+    /** The head's kept decisions (made if an older save has none). */
+    public forge.player.CampaignAutoDecisions.Decisions autoDecisions() {
+        if (autoDecisions == null) {
+            autoDecisions = new forge.player.CampaignAutoDecisions.Decisions();
+        }
+        return autoDecisions;
+    }
 
     public HexPlayer(final String name0, final boolean ai0) { name = name0; ai = ai0; }
 

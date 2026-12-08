@@ -19,6 +19,7 @@ import forge.localinstance.properties.ForgePreferences;
 import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.model.FModel;
 import forge.player.AutoYieldStore;
+import forge.player.CampaignAutoDecisions;
 import forge.player.LobbyPlayerHuman;
 import forge.player.PersistentAutoDecisionStore;
 import forge.player.PlayerControllerHuman;
@@ -216,6 +217,10 @@ public class YieldController {
     public boolean shouldAutoYield(String key) {
         AutoYieldStore store = activeStore();
         if (store.isDisabled()) return false;
+        CampaignAutoDecisions.Decisions campaign = campaignDecisions();
+        if (campaign != null) {
+            return campaign.hasYield(AutoYieldStore.abilitySuffix(key));
+        }
         if (!tierAware()) {
             // Cache: keys stored at storageKey shape (full or stripped)
             return store.shouldYield(AutoYieldStore.Tier.GAME, key)
@@ -232,11 +237,18 @@ public class YieldController {
 
     /** True when the active auto-decision scope is per-ability (any tier above per-card/per-game). */
     public boolean isAbilityScope() {
+        if (campaignDecisions() != null) return true; // a campaign's decisions outlast the fight's card ids
         return !ForgeConstants.AUTO_DECISION_PER_CARD.equals(FModel.getPreferences().getPref(FPref.UI_AUTO_DECISION_MODE));
     }
 
     /** Tier-aware user-initiated set. Returns the storage key (stripped if ability-scope) for wire propagation. */
     public String setShouldAutoYield(String key, boolean autoYield, boolean abilityScope) {
+        CampaignAutoDecisions.Decisions campaign = campaignDecisions();
+        if (campaign != null) {
+            String storageKey = AutoYieldStore.abilitySuffix(key);
+            campaign.setYield(storageKey, autoYield);
+            return storageKey;
+        }
         String storageKey = abilityScope ? AutoYieldStore.abilitySuffix(key) : key;
         if (activeModeIsInstall()) {
             PersistentAutoDecisionStore.get().setYield(storageKey, autoYield);
@@ -257,6 +269,29 @@ public class YieldController {
         return localStore;
     }
 
+    /**
+     * The decisions kept for the whole campaign (Hydra Adventure) for this controller's head, or null: none is
+     * active, this is the host's cache of a remote player, or the mode is "Each Install" (which outlasts a campaign).
+     */
+    private CampaignAutoDecisions.Decisions campaignDecisions() {
+        if (!tierAware() || !CampaignAutoDecisions.isActive() || activeModeIsInstall()) return null;
+        if (owner == null) return CampaignAutoDecisions.forOwnHead(); // a network guest's controller
+        return CampaignAutoDecisions.forHead(owner.getLobbyPlayer() == null ? null : owner.getLobbyPlayer().getName());
+    }
+
+    /** The host's cache of a remote player: a change of theirs is kept with the campaign too (it is saved by the host). */
+    private void keepRemoteInCampaign(String storageKey, Boolean autoYield, AutoYieldStore.TriggerDecision decision) {
+        if (owner == null || !owner.isRemoteClient() || storageKey == null
+                || !storageKey.equals(AutoYieldStore.abilitySuffix(storageKey))) { // a card's key: only good for this fight
+            return;
+        }
+        CampaignAutoDecisions.Decisions campaign = CampaignAutoDecisions.forHead(
+                owner.getLobbyPlayer() == null ? null : owner.getLobbyPlayer().getName());
+        if (campaign == null) return;
+        if (autoYield != null) campaign.setYield(storageKey, autoYield);
+        if (decision != null) campaign.setTrigger(storageKey, decision);
+    }
+
     /** True if FPref tier/install logic applies (local user context). False for the host's remote-cache mode. */
     private boolean tierAware() {
         return owner == null || !owner.isRemoteClient();
@@ -274,6 +309,8 @@ public class YieldController {
     }
 
     public Iterable<String> getAutoYields() {
+        CampaignAutoDecisions.Decisions campaign = campaignDecisions();
+        if (campaign != null) return new ArrayList<>(campaign.yields());
         AutoYieldStore store = activeStore();
         if (!tierAware()) return store.getYields(AutoYieldStore.Tier.GAME);
         if (activeModeIsInstall()) return PersistentAutoDecisionStore.get().getYields();
@@ -298,6 +335,8 @@ public class YieldController {
     public AutoYieldStore.TriggerDecision getTriggerDecision(String key) {
         AutoYieldStore store = activeStore();
         if (key == null || key.isEmpty() || store.isTriggerDecisionsDisabled()) return AutoYieldStore.TriggerDecision.ASK;
+        CampaignAutoDecisions.Decisions campaign = campaignDecisions();
+        if (campaign != null) return campaign.getTrigger(AutoYieldStore.abilitySuffix(key));
         if (!tierAware()) {
             // Cache mode: keys stored at storageKey shape (full or stripped).
             AutoYieldStore.TriggerDecision d = store.getTriggerDecision(AutoYieldStore.Tier.GAME, key);
@@ -315,6 +354,12 @@ public class YieldController {
 
     /** Tier-aware user-initiated set. Returns the storage key (stripped if ability-scope) for wire propagation. */
     public String setTriggerDecision(String key, AutoYieldStore.TriggerDecision decision, boolean abilityScope) {
+        CampaignAutoDecisions.Decisions campaign = campaignDecisions();
+        if (campaign != null) {
+            String storageKey = AutoYieldStore.abilitySuffix(key);
+            campaign.setTrigger(storageKey, decision);
+            return storageKey;
+        }
         String storageKey = abilityScope ? AutoYieldStore.abilitySuffix(key) : key;
         if (activeModeIsInstall()) {
             PersistentAutoDecisionStore.get().setTriggerDecision(storageKey, decision);
@@ -325,6 +370,8 @@ public class YieldController {
     }
 
     public Iterable<Map.Entry<String, AutoYieldStore.TriggerDecision>> getAutoTriggers() {
+        CampaignAutoDecisions.Decisions campaign = campaignDecisions();
+        if (campaign != null) return new HashMap<>(campaign.triggers()).entrySet();
         if (!tierAware()) return activeStore().getAutoTriggers(AutoYieldStore.Tier.GAME);
         if (activeModeIsInstall()) return PersistentAutoDecisionStore.get().getAutoTriggers();
         return activeStore().getAutoTriggers(activeTier());
@@ -335,7 +382,7 @@ public class YieldController {
 
     /** Build the seed payload from this controller's authoritative store. */
     public YieldStateSnapshot buildClientSnapshot(Map<PlayerView, EnumSet<PhaseType>> skipPhases) {
-        boolean abilityScope = activeModeIsInstall() || activeTier() != AutoYieldStore.Tier.GAME;
+        boolean abilityScope = activeModeIsInstall() || activeTier() != AutoYieldStore.Tier.GAME || campaignDecisions() != null;
 
         Set<String> cardYields = new HashSet<>();
         Set<String> abilityYields = new HashSet<>();
@@ -400,8 +447,10 @@ public class YieldController {
             return u.active();
         } else if (update instanceof YieldUpdate.CardAutoYield u) {
             activeStore().setYield(AutoYieldStore.Tier.GAME, u.cardKey(), u.active());
+            keepRemoteInCampaign(u.cardKey(), u.active(), null);
         } else if (update instanceof YieldUpdate.TriggerDecision u) {
             activeStore().setTriggerDecision(AutoYieldStore.Tier.GAME, u.storageKey(), u.decision());
+            keepRemoteInCampaign(u.storageKey(), null, u.decision());
         } else if (update instanceof YieldUpdate.SetDisableYields u) {
             setDisableAutoYields(u.disabled());
         } else if (update instanceof YieldUpdate.SetDisableTriggers u) {

@@ -105,8 +105,18 @@ public abstract class InputSyncronizedBase extends InputBase implements InputSyn
     protected final void watchTeam() {
         final TeamReady team = teamReady();
         if (team != null) {
-            team.watch(getController().getPlayer(), this::reshowMessage);
+            team.watch(getController().getPlayer(), this::onTeamChanged);
         }
+    }
+
+    /** A team mate said OK or took it back: the prompt shows it. */
+    protected void onTeamChanged() {
+        reshowMessage();
+    }
+
+    /** A second line under the mates' OKs (a countdown, say); null if none. */
+    protected String teamOkHint() {
+        return null;
     }
 
     /** A new round of the team's decision (the game changed): an OK said before no longer counts. */
@@ -132,8 +142,13 @@ public abstract class InputSyncronizedBase extends InputBase implements InputSyn
             return message;
         }
         final String line = Localizer.getInstance().getMessage("lblTeamMatesSaidOk", String.join(", ", names));
+        final String hint = teamOkHint();
         return "<table width=\"100%\" cellpadding=\"4\" bgcolor=\"#2b5a8a\"><tr><td><font color=\"#ffffff\"><b>\u2714 "
-                + line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</b></font></td></tr></table>" + message;
+                + escape(line) + "</b>" + (hint == null ? "" : "<br>" + escape(hint)) + "</font></td></tr></table>" + message;
+    }
+
+    private static String escape(final String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     /** The waiting prompt: who is still deciding, OK off, Cancel takes the OK back. */

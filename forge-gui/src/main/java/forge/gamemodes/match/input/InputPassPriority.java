@@ -71,6 +71,10 @@ public class InputPassPriority extends InputSyncronizedBase {
     private final PartnerPrompt partner = new PartnerPrompt(this);
     /** Team play: a team mate acting while this prompt stays open (see MateActing). */
     private final MateActing mate = new MateActing(this);
+    /** Shared team turns (Hydra Adventure): a mate's OK to the enemies' action counts for this player after this many seconds. */
+    public static final int TEAM_AUTO_OK_SECONDS = 2;
+    /** Team play: a mate said OK to the enemies' action, this prompt OKs by itself after a countdown (see TeamOkPrompt). */
+    private final TeamOkPrompt teamOk = new TeamOkPrompt(this);
 
     public InputPassPriority(final PlayerControllerHuman controller) {
         super(controller);
@@ -79,6 +83,7 @@ public class InputPassPriority extends InputSyncronizedBase {
     @Override
     protected void onStop() {
         partner.cancel();
+        teamOk.cancel();
     }
 
     @Override
@@ -109,6 +114,7 @@ public class InputPassPriority extends InputSyncronizedBase {
     public void interrupt() {
         interrupted = true;
         partner.cancel();
+        teamOk.cancel();
         if (isFinished()) return;
         chosenSa = null;
         stop();
@@ -222,8 +228,52 @@ public class InputPassPriority extends InputSyncronizedBase {
     /** For MateActing: the partner's hold ends and the OK said before is void (the game changed). */
     void newTeamRound() {
         partner.release();
+        teamOk.cancel();
+        teamOk.release();
         forgetOk();
         watchTeam();
+    }
+
+    /**
+     * A mate said OK or took it back: the prompt shows it, and the countdown that makes a mate's OK to the
+     * enemies' action count for this player starts or stops.
+     */
+    @Override
+    protected void onTeamChanged() {
+        if (isFinished() || interrupted || mate.isActive() || isWaitingForMates() || pendingSuggestion != null || partner.item() != null) {
+            reshowMessage();
+            return;
+        }
+        final boolean counting = teamOk.isCounting();
+        if (!teamOk.isHeld() && teamOk.applies()) {
+            if (counting) {
+                reshowMessage();
+            } else {
+                showNormalPrompt();
+            }
+        } else if (counting) {
+            teamOk.cancel();
+            showNormalPrompt();
+        } else {
+            reshowMessage();
+        }
+    }
+
+    @Override
+    protected String teamOkHint() {
+        return teamOk.hint();
+    }
+
+    /** For TeamOkPrompt: the countdown's second changed. */
+    void reshowTeamMessage() {
+        reshowMessage();
+    }
+
+    /** For TeamOkPrompt: the countdown ended without an OK (the mates' OK no longer counts). */
+    void reshowNormalPrompt() {
+        if (isOpen() && !isWaitingForMates() && !mate.isActive()) {
+            showNormalPrompt();
+        }
     }
 
     /** Ends this prompt without an action; the game thread then performs a pending undo. */
@@ -288,6 +338,11 @@ public class InputPassPriority extends InputSyncronizedBase {
         }
         else { //otherwise allow ending turn with cancel button
             getController().getGui().updateButtons(getOwner(), localizer.getMessage("lblOK"), localizer.getMessage("lblEndTurn"), true, true, true);
+        }
+        // a mate said OK to the enemies' action: OK (n) and Hold, the OK comes by itself
+        teamOk.show();
+        if (teamOk.isCounting()) {
+            reshowMessage(); // with the countdown's hint
         }
 
         getController().getGui().alertUser();
@@ -411,6 +466,12 @@ public class InputPassPriority extends InputSyncronizedBase {
             }
             return;
         }
+        if (teamOk.isCounting()) {
+            // "Hold": no OK by itself, the player wants to respond to the enemies' action
+            teamOk.hold();
+            showNormalPrompt();
+            return;
+        }
         if (partner.item() != null && !partner.isHeld()) {
             // "Hold": no countdown, the player wants to respond to the team mate's spell
             partner.hold();
@@ -488,12 +549,21 @@ public class InputPassPriority extends InputSyncronizedBase {
         // no OK for a team mate's spell while the player chooses what to play
         final boolean partnerWaiting = partner.item() != null && !partner.isHeld();
         partner.hold();
+        // nor does a mate's OK count for the player
+        final boolean teamWaiting = teamOk.isCounting();
+        teamOk.hold();
 
         final SpellAbility ability = getController().getAbilityToPlay(card, abilities, triggerEvent);
-        if (ability == null && partnerWaiting && !isFinished()) {
-            // nothing chosen after all: the team mate's spell is OK'd by itself again (and so is an OK taken back)
-            partner.release();
-            showNormalPrompt();
+        if (ability == null && !isFinished()) {
+            // nothing chosen after all: the mates' OK counts again (a mate may have said OK during the choice)
+            teamOk.release();
+            if (partnerWaiting || teamWaiting || teamOk.applies()) {
+                // and the team mate's spell is OK'd by itself again (and so is an OK taken back)
+                if (partnerWaiting) {
+                    partner.release();
+                }
+                showNormalPrompt();
+            }
         }
         if (ability != null) {
             chosenSa = new ArrayList<>();
@@ -541,6 +611,7 @@ public class InputPassPriority extends InputSyncronizedBase {
                 return false; // too late: the team passed
             }
             partner.hold();
+            teamOk.hold();
     	    chosenSa = new ArrayList<>();
             chosenSa.add(ab);
             stop();
