@@ -41,6 +41,8 @@ public final class HexActionEvent implements ModeChannel.Message {
     public static final String IMPORT_ROUTE = "IMPORT_ROUTE";
     /** A head buys the next tier of bigger shelves for the party. */
     public static final String SHELVES = "SHELVES";
+    /** The theme workshop: q 0 = a head buys it for the party, q 1 = a head makes its own theme (text: the theme's key). */
+    public static final String CUSTOM_THEME = "CUSTOM_THEME";
     /** After the victory: the host starts the next New Game Plus cycle. */
     public static final String NEW_GAME_PLUS = "NEW_GAME_PLUS";
     /** A head's answer to a shrine or caravan: q 1 = leave it; else text = the card given, flag = from the sideboard. */

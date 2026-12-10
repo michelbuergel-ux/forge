@@ -16,6 +16,23 @@ import java.util.function.Predicate;
 
 public abstract class AdvancedSearchParser {
 
+    /** Has a face of the card a keyword that starts with this one, in any letter case (the search is lower case, keywords are not). */
+    private static Predicate<CardRules> hasKeywordIgnoreCase(final String keyword) {
+        return card -> {
+            for (final forge.card.ICardFace face : card.getAllFaces()) {
+                if (face == null) {
+                    continue;
+                }
+                for (final String inst : face.getKeywords()) {
+                    if (inst.regionMatches(true, 0, keyword, 0, keyword.length())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+    }
+
     public static Predicate<CardRules> parseAdvancedRulesToken(String token) {
         boolean negated = false;
         if (token.startsWith("-")) {
@@ -157,11 +174,11 @@ public abstract class AdvancedSearchParser {
                 switch (opUsed) {
                     case ":":
                     case "=":
-                        predicate = CardRulesPredicates.hasKeyword(valueStr);
+                        predicate = hasKeywordIgnoreCase(valueStr);
                         break;
 
                     case "!=":
-                        predicate = CardRulesPredicates.hasKeyword(valueStr).negate();
+                        predicate = hasKeywordIgnoreCase(valueStr).negate();
                         break;
                 }
                 break;

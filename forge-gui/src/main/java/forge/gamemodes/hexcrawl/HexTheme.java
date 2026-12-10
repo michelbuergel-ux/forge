@@ -26,6 +26,10 @@ public final class HexTheme {
     private final boolean strict;
     /** Most of its cards are multicoloured (a world's factions): its shops draw multicoloured cards much more often. */
     private final boolean multicoloured;
+    /** A head's own theme (see {@link #custom}): the name it gave it, else null. */
+    private final String customName;
+    /** A head's own theme: the search that says which cards fit, else null. */
+    private final String query;
 
     /** Cards of at least this price fit the theme of expensive cards. */
     public static final int VALUABLE_PRICE = 500;
@@ -40,17 +44,24 @@ public final class HexTheme {
 
     private HexTheme(final String id0, final String labelKey0, final String labelArg0, final Predicate<CardRules> fits0, final boolean strict0,
             final boolean multicoloured0) {
+        this(id0, labelKey0, labelArg0, fits0, strict0, multicoloured0, null, null);
+    }
+
+    private HexTheme(final String id0, final String labelKey0, final String labelArg0, final Predicate<CardRules> fits0, final boolean strict0,
+            final boolean multicoloured0, final String customName0, final String query0) {
         id = id0;
         labelKey = labelKey0;
         labelArg = labelArg0;
         fits = fits0;
         strict = strict0;
         multicoloured = multicoloured0;
+        customName = customName0;
+        query = query0;
     }
 
     /** The groups the theme picker sorts the themes into. */
     public enum Group {
-        WORLDS, PLAY, KINDS, TRIBES;
+        OWN, WORLDS, PLAY, KINDS, TRIBES;
 
         public String labelKey() {
             return "lblHexThemeGroup_" + name();
@@ -63,7 +74,9 @@ public final class HexTheme {
 
     /** The worlds and their peoples, the ways to play (mechanics), the kinds of cards, or the tribes. */
     public Group group() {
-        if (id.startsWith("tribe.") || "critters".equals(id) || "phyrexians".equals(id)) {
+        if (isCustom()) {
+            return Group.OWN;
+        } else if (id.startsWith("tribe.") || "critters".equals(id) || "phyrexians".equals(id)) {
             return Group.TRIBES;
         } else if (WORLDS.contains(id) || HexWorlds.isWorld(id)) {
             return Group.WORLDS;
@@ -91,6 +104,9 @@ public final class HexTheme {
     }
 
     public String getLabel() {
+        if (customName != null) {
+            return customName;
+        }
         return labelArg == null ? Localizer.getInstance().getMessage(labelKey) : Localizer.getInstance().getMessage(labelKey, labelArg);
     }
 
@@ -100,6 +116,9 @@ public final class HexTheme {
      */
     public String getDescription() {
         final Localizer loc = Localizer.getInstance();
+        if (isCustom()) {
+            return loc.getMessage("lblHexThemeTipCustom", query);
+        }
         final String own = loc.getMessageorUseDefault("lblHexThemeTip_" + id, null);
         if (own != null) {
             return own;
@@ -434,10 +453,14 @@ public final class HexTheme {
         return ALL;
     }
 
-    /** The theme with this key, or null (e.g. from a newer version). */
+    /** The theme with this key (a head's own theme too, see {@link #custom}), or null (e.g. from a newer version). */
     public static HexTheme get(final String id) {
         if (id == null) {
             return null;
+        }
+        if (id.startsWith(CUSTOM_PREFIX)) {
+            final int colon = id.indexOf(':', CUSTOM_PREFIX.length());
+            return colon < 0 ? null : custom(id.substring(CUSTOM_PREFIX.length(), colon), id.substring(colon + 1));
         }
         for (final HexTheme t : ALL) {
             if (t.id.equals(id)) {
@@ -455,5 +478,120 @@ public final class HexTheme {
 
     public static HexTheme byIndex(final int index) {
         return index >= 0 && index < ALL.size() ? ALL.get(index) : null;
+    }
+
+    // ------------------------------------------------------------------ a head's own theme
+
+    /** The start of the key of a head's own theme: custom:name:search. The key says all there is to it. */
+    public static final String CUSTOM_PREFIX = "custom:";
+    /** The longest name of a head's own theme. */
+    public static final int CUSTOM_NAME_MAX = 24;
+    /** The longest search of a head's own theme. */
+    public static final int CUSTOM_QUERY_MAX = 200;
+    /** The heads' own themes made so far, by key: the same key, the same theme (the shops cache their cards by it). */
+    private static final java.util.Map<String, HexTheme> CUSTOM = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Is it a head's own theme? */
+    public boolean isCustom() {
+        return query != null;
+    }
+
+    /** A head's own theme: the search that says which cards fit it (as in the deck editor's search); null for the others. */
+    public String getQuery() {
+        return query;
+    }
+
+    /** A name for a head's own theme as it is kept: on one line, no colons, at most CUSTOM_NAME_MAX characters. */
+    public static String cleanName(final String name) {
+        String clean = name == null ? "" : name.replaceAll("[\\p{Cntrl}:]", " ").replaceAll("\\s+", " ").trim();
+        if (clean.length() > CUSTOM_NAME_MAX) {
+            clean = clean.substring(0, CUSTOM_NAME_MAX).trim();
+        }
+        return clean;
+    }
+
+    /** A search for a head's own theme as it is kept: on one line, at most CUSTOM_QUERY_MAX characters. */
+    public static String cleanQuery(final String query) {
+        String clean = query == null ? "" : query.replaceAll("\\p{Cntrl}", " ").replaceAll("\\s+", " ").trim();
+        if (clean.length() > CUSTOM_QUERY_MAX) {
+            clean = clean.substring(0, CUSTOM_QUERY_MAX).trim();
+        }
+        return clean;
+    }
+
+    /**
+     * A head's own theme: the cards that match the search, written as in the deck editor's search box (t:goblin,
+     * o:"draw a card", kw:flying, mv<=3, and, or, -, brackets; a plain word looks in the name, the type line and the
+     * rules text). A card fits if any of its printings matches. Like the mechanics, its tabs are topped up with other
+     * cards when too few fit. Null if the name or the search is empty or the search cannot be read.
+     */
+    public static HexTheme custom(final String name, final String query) {
+        final String cleanName = cleanName(name);
+        final String cleanQuery = cleanQuery(query);
+        if (cleanName.isEmpty() || cleanQuery.isEmpty() || !readable(cleanQuery)) {
+            return null;
+        }
+        final String id = CUSTOM_PREFIX + cleanName + ":" + cleanQuery;
+        return CUSTOM.computeIfAbsent(id, key -> {
+            final Predicate<forge.item.PaperCard> matches = forge.itemmanager.SFilterUtil.buildTextFilter(cleanQuery, false, true, true, true, false);
+            final Predicate<CardRules> fits = r -> {
+                for (final forge.item.PaperCard card : forge.model.FModel.getMagicDb().getCommonCards().getAllCards(r.getName())) {
+                    if (matches.test(card)) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            return new HexTheme(key, null, null, fits, false, false, cleanName, cleanQuery);
+        });
+    }
+
+    /**
+     * Can the search be read: quotes closed, brackets that match, no and/or without something on both sides? (The deck
+     * editor's search reads such a search as matching nothing, and complains in the log.)
+     */
+    static boolean readable(final String query) {
+        int depth = 0;
+        boolean quoted = false;
+        final StringBuilder outside = new StringBuilder();
+        for (int i = 0; i < query.length(); i++) {
+            final char ch = query.charAt(i);
+            if (ch == '\\') {
+                i++; // the next character is taken as it is
+                continue;
+            }
+            if (ch == '"') {
+                quoted = !quoted;
+                outside.append(' ');
+                continue;
+            }
+            if (quoted) {
+                continue;
+            }
+            if (ch == '(') {
+                depth++;
+            } else if (ch == ')' && --depth < 0) {
+                return false;
+            }
+            outside.append(ch == '|' ? " or " : ch == '(' || ch == ')' ? " " + ch + " " : String.valueOf(ch));
+        }
+        if (quoted || depth != 0) {
+            return false;
+        }
+        // an and/or needs a term before and after it; a minus or a "not" one after it
+        final String[] words = outside.toString().trim().split("\\s+");
+        String before = "(";
+        for (final String word : words) {
+            final String w = word.toLowerCase(java.util.Locale.ROOT);
+            final boolean binary = "and".equals(w) || "or".equals(w);
+            if (binary && ("(".equals(before) || "and".equals(before) || "or".equals(before) || "not".equals(before) || "-".equals(before))) {
+                return false;
+            }
+            if (")".equals(w) && ("(".equals(before) || "and".equals(before) || "or".equals(before) || "not".equals(before) || "-".equals(before))) {
+                return false;
+            }
+            before = w.equals("-") ? "-" : w;
+        }
+        return !("and".equals(before) || "or".equals(before) || "not".equals(before) || "-".equals(before) || "(".equals(before));
     }
 }

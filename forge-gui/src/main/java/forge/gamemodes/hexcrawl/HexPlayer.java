@@ -63,6 +63,8 @@ public class HexPlayer {
     public java.util.Map<String, Integer> trophies = new java.util.LinkedHashMap<>();
     /** The two shop themes the head picked (HexTheme ids, null if none yet). */
     public String[] themes = new String[HexCampaign.PICKED_THEMES];
+    /** The head's own shop theme (the key of a HexTheme#custom theme), null if it made none; see HexCampaign#customThemesUnlocked. */
+    public String customTheme;
     /** For each picked theme: the number of fights fought when it was picked (it can change after the next fight). */
     public int[] themesPickedAt = { -1, -1 };
     /** Where the head's own tabs import from: a colour (HexColor name), the five-colour town (HexCampaign.IMPORT_RAINBOW), or null for the town's own goods. */

@@ -1628,6 +1628,33 @@ public final class HexContent {
         return result;
     }
 
+    /**
+     * Some of the cards the shops sell in a theme, of one colour (multicoloured cards aside), spread over the alphabet:
+     * at most this many, sorted by name. For a head who makes a theme of its own and wants to see what it holds.
+     */
+    public synchronized List<String> themeSample(final HexTheme theme, final int most) {
+        final java.util.TreeSet<String> names = new java.util.TreeSet<>();
+        for (final HexShopType shop : HexShopType.CARD_SHOPS) {
+            for (final HexColor color : HexColor.values()) {
+                final List<PaperCard> any = shelf(shop, color, theme).get(null);
+                if (any != null) {
+                    for (final PaperCard card : any) {
+                        names.add(card.getName());
+                    }
+                }
+            }
+        }
+        final List<String> all = new ArrayList<>(names);
+        if (all.size() <= most) {
+            return all;
+        }
+        final List<String> sample = new ArrayList<>();
+        for (int i = 0; i < most; i++) {
+            sample.add(all.get((int) ((long) i * all.size() / most)));
+        }
+        return sample;
+    }
+
     /** A theme needs at least this many cards in a town's colour to be offered there. */
     public static final int THEME_MIN_CARDS = 15;
     private final Map<HexColor, List<HexTheme>> themesByColor = new EnumMap<>(HexColor.class);

@@ -280,6 +280,16 @@ public class HexSession {
         act(new HexActionEvent(HexActionEvent.SHELVES, 0, 0, null, false, head));
     }
 
+    /** A head buys the theme workshop for the party. */
+    public void unlockCustomThemes(final String head) {
+        act(new HexActionEvent(HexActionEvent.CUSTOM_THEME, 0, 0, null, false, head));
+    }
+
+    /** A head makes (or changes) its own shop theme: the key of a HexTheme#custom theme. */
+    public void setCustomTheme(final String head, final String themeId) {
+        act(new HexActionEvent(HexActionEvent.CUSTOM_THEME, 1, 0, themeId, false, head));
+    }
+
     /** A head pays to open the Tower of the Archivist for the party. */
     public void unlockTower(final String head) {
         act(new HexActionEvent(HexActionEvent.TOWER, 0, 0, null, false, head));
@@ -498,6 +508,14 @@ public class HexSession {
             } else if (HexActionEvent.IMPORT_ROUTE.equals(type)) {
                 if (!fightRunning) {
                     campaign.buyImportRoute(head);
+                }
+            } else if (HexActionEvent.CUSTOM_THEME.equals(type)) {
+                if (!fightRunning) {
+                    if (action.getQ() == 0) {
+                        campaign.unlockCustomThemes(head);
+                    } else {
+                        campaign.setCustomTheme(head, action.getText());
+                    }
                 }
             } else if (HexActionEvent.TOWER.equals(type)) {
                 if (!fightRunning) {

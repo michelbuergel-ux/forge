@@ -112,6 +112,8 @@ public class HexCampaign {
      */
     public static final int IMPORT_ROUTE_PRICE = 1000;
     public static final int IMPORT_RAINBOW_ROUTE_PRICE = 2500;
+    /** The theme workshop, bought once for the party: every head may then make a shop theme of its own (see HexTheme#custom). */
+    public static final int CUSTOM_THEMES_PRICE = 3000;
     /**
      * Bigger shelves, bought tier by tier for the party, for good: each tier adds SHELF_TIER_CARDS cards to every card
      * shop of every tab (8, then 12, 16, 20). The price of each tier, on every gold setting.
@@ -239,6 +241,8 @@ public class HexCampaign {
     public int archivistSeals;
     /** The Tower of the Archivist is open, for good: on this map and on the map of every following cycle. */
     public boolean towerUnlocked;
+    /** The theme workshop is bought, for good: every head may make a shop theme of its own (HexPlayer#customTheme). */
+    public boolean customThemesUnlocked;
     /**
      * The import routes the party bought, for good (colour names, IMPORT_RAINBOW): a head imports only from these.
      * Null in a save from before routes were bought: see {@link #importRoutes()}.
@@ -3161,6 +3165,80 @@ public class HexCampaign {
         return HexContent.get().themesFor(tile().color);
     }
 
+    /** The themes this head may pick in the town the party is in: those that suit the town's colour, and its own if it has enough cards here. */
+    public List<HexTheme> themeChoices(final String playerName) {
+        final List<HexTheme> result = new ArrayList<>(themeChoices());
+        final HexTheme own = customTheme(playerName);
+        if (own != null && HexContent.get().themeCardCount(tile().color, own) >= HexContent.THEME_MIN_CARDS) {
+            result.add(0, own);
+        }
+        return result;
+    }
+
+    // ------------------------------------------------------------------ the heads' own themes
+
+    /** May a head buy the theme workshop now: in a town (not besieged), not bought yet, and it can pay? */
+    public boolean mayUnlockCustomThemes(final String playerName) {
+        final HexPlayer p = player(playerName);
+        return p != null && !customThemesUnlocked && inTown() && tile().siege == null && p.gold >= CUSTOM_THEMES_PRICE;
+    }
+
+    /** A head buys the theme workshop for the party, for good: every head may make a shop theme of its own from now on. */
+    public boolean unlockCustomThemes(final String playerName) {
+        if (!mayUnlockCustomThemes(playerName)) {
+            return false;
+        }
+        final HexPlayer p = player(playerName);
+        spend(p, CUSTOM_THEMES_PRICE);
+        customThemesUnlocked = true;
+        log(msg("lblHexJournalCustomThemesUnlocked", p.name, String.valueOf(CUSTOM_THEMES_PRICE)));
+        return true;
+    }
+
+    /** The head's own shop theme, or null if it has none (or the workshop is not bought). */
+    public HexTheme customTheme(final String playerName) {
+        final HexPlayer p = player(playerName);
+        if (p == null || !customThemesUnlocked) {
+            return null;
+        }
+        final HexTheme theme = HexTheme.get(p.customTheme);
+        return theme != null && theme.isCustom() ? theme : null;
+    }
+
+    /**
+     * Could a head keep this theme as its own? One of its own, with enough cards ({@link HexContent#THEME_MIN_CARDS}) to
+     * stock the shops of at least one colour: in the towns of those colours a head may pick it.
+     */
+    public static boolean usableCustomTheme(final HexTheme theme) {
+        if (theme == null || !theme.isCustom()) {
+            return false;
+        }
+        for (final HexColor color : HexColor.values()) {
+            if (HexContent.get().themeCardCount(color, theme) >= HexContent.THEME_MIN_CARDS) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A head makes (or changes) its own shop theme: the key of a theme of {@link HexTheme#custom}. A tab that shows its
+     * old one keeps it until the head picks a theme for it again.
+     */
+    public boolean setCustomTheme(final String playerName, final String themeId) {
+        final HexPlayer p = player(playerName);
+        final HexTheme theme = HexTheme.get(themeId);
+        if (p == null || !customThemesUnlocked || !usableCustomTheme(theme)) {
+            return false;
+        }
+        if (theme.id.equals(p.customTheme)) {
+            return true;
+        }
+        p.customTheme = theme.id;
+        log(msg("lblHexJournalCustomTheme", p.name, theme.getLabel(), theme.getQuery()));
+        return true;
+    }
+
     /** May the head pick a (new) theme for this slot? Once per fight: after picking, at the next fight again. */
     public boolean mayPickTheme(final String playerName, final int slot) {
         final HexPlayer p = player(playerName);
@@ -3171,7 +3249,7 @@ public class HexCampaign {
     public boolean pickTheme(final String playerName, final int slot, final String themeId) {
         final HexPlayer p = player(playerName);
         final HexTheme theme = HexTheme.get(themeId);
-        if (!inTown() || p == null || theme == null || !mayPickTheme(playerName, slot) || !themeChoices().contains(theme)) {
+        if (!inTown() || p == null || theme == null || !mayPickTheme(playerName, slot) || !themeChoices(playerName).contains(theme)) {
             return false;
         }
         p.themes[slot] = theme.id;

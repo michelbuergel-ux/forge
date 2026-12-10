@@ -734,7 +734,7 @@ final class HexTownDialog {
             setMessage("", false); // said of another section
         }
         final HexColor color = campaign().tile().color;
-        new HexThemePicker(() -> palette, t("lblHexThemePickTitle", String.valueOf(slot + 1)), campaign().themeChoices(), p.themes[slot],
+        new HexThemePicker(() -> palette, t("lblHexThemePickTitle", String.valueOf(slot + 1)), campaign().themeChoices(p.name), p.themes[slot],
                 theme -> content.themeCardCount(color, theme), theme -> onThemePicked(slot, theme)).show(anchor);
     }
 
@@ -1774,6 +1774,9 @@ final class HexTownDialog {
     private final JLabel lblTowerPrice = label(" ", display(17f), GOLD_LIGHT);
     private final JPanel towerStatus = transparent(new MigLayout("insets 0, gap 0, wrap 1", "[grow, fill]"));
     private GoldButton btnTowerUnlock;
+    private final JLabel lblWorkshopNow = label(" ", display(17f), GOLD_LIGHT);
+    private final JPanel workshopStatus = transparent(new MigLayout("insets 0, gap 0, wrap 1", "[grow, fill]"));
+    private GoldButton btnWorkshop;
 
     /** A gilded box of the upgrades page: its name, a line in gold, what it says, and its button. */
     private GildedPanel upgradeBox(final String name, final JLabel now, final JPanel status, final GoldButton button) {
@@ -1789,7 +1792,7 @@ final class HexTownDialog {
     /** The upgrades: what the party buys once, for good: bigger shelves, the town's import route, the Tower of the Archivist. */
     private JPanel buildUpgradesPage() {
         final String col = "[" + questW + "!, fill]";
-        final JPanel page = transparent(new MigLayout("insets 0 0 8 0, gap 0, wrap 2", col + GAP + col, "[]8[]6[]16[fill]" + GAP + "[]"));
+        final JPanel page = transparent(new MigLayout("insets 0 0 8 0, gap 0, wrap 2", col + GAP + col, "[]8[]6[]16[fill]" + GAP + "[]" + GAP + "[]"));
         page.add(title(t("lblHexUpgrades")), "span 2");
         page.add(wrapped(t("lblHexUpgradesIntro"), body(Font.PLAIN, 15f), TEXT_BRIGHT, questW * 2 + GAP - 10), "span 2");
         page.add(lblUpgradeGold, "span 2");
@@ -1807,6 +1810,9 @@ final class HexTownDialog {
         btnTowerUnlock = new GoldButton(t("lblHexTowerUnlock"), GoldButton.Kind.GOLD, 13f);
         btnTowerUnlock.addActionListener(e -> unlockTower());
         page.add(upgradeBox(t("lblHexTower"), lblTowerPrice, towerStatus, btnTowerUnlock), "span 2, growx");
+        btnWorkshop = new GoldButton(" ", GoldButton.Kind.GOLD, 13f);
+        btnWorkshop.addActionListener(e -> onWorkshop());
+        page.add(upgradeBox(t("lblHexCustomThemes"), lblWorkshopNow, workshopStatus, btnWorkshop), "span 2, growx");
         final JPanel wrap = transparent(new MigLayout("insets 0, gap 0, fill", "[grow, fill]", "[grow, fill]"));
         wrap.add(scroller(page));
         return wrap;
@@ -1876,6 +1882,54 @@ final class HexTownDialog {
             btnTowerUnlock.setEnabled(may && c.mayUnlockTower(p.name));
         }
         towerStatus.revalidate();
+
+        // the theme workshop: bought once, then every head makes a theme of its own
+        workshopStatus.removeAll();
+        if (c.customThemesUnlocked) {
+            final HexTheme own = c.customTheme(p.name);
+            lblWorkshopNow.setText(own == null ? t("lblHexCustomThemesNone", p.name) : t("lblHexCustomThemesYours", p.name, own.getLabel()));
+            workshopStatus.add(wrapped(own == null ? t("lblHexCustomThemesHowTo") : t("lblHexCustomThemesSearch", own.getQuery()),
+                    body(Font.PLAIN, 14f), own == null ? MUTED : TEXT_BRIGHT, wide));
+            final HexColor color = c.inTown() ? c.tile().color : null;
+            if (own != null && color != null) {
+                final boolean here = c.themeChoices(p.name).contains(own);
+                workshopStatus.add(wrapped(here ? t("lblHexCustomThemesHere") : t("lblHexCustomThemesNotHere", t(color.getLabelKey())),
+                        body(Font.PLAIN, 14f), MUTED, wide), "gaptop 8");
+            }
+            btnWorkshop.setText(t(own == null ? "lblHexCustomThemesMake" : "lblHexCustomThemesEdit"));
+            btnWorkshop.setEnabled(may);
+        } else {
+            lblWorkshopNow.setText(t("lblHexCustomThemesPrice", String.format("%,d", HexCampaign.CUSTOM_THEMES_PRICE)));
+            workshopStatus.add(wrapped(t("lblHexCustomThemesIntro"), body(Font.PLAIN, 14f), TEXT_BRIGHT, wide));
+            btnWorkshop.setText(t("lblHexCustomThemesBuy"));
+            btnWorkshop.setEnabled(may && c.mayUnlockCustomThemes(p.name));
+        }
+        workshopStatus.revalidate();
+    }
+
+    /** The workshop's button: buys it for the party (after asking), or lets the head make or change its own theme. */
+    private void onWorkshop() {
+        final HexCampaign c = campaign();
+        final HexPlayer p = head();
+        if (c == null || p == null || session.isFightRunning()) {
+            return;
+        }
+        if (!c.customThemesUnlocked) {
+            if (!c.mayUnlockCustomThemes(p.name)) {
+                setMessage(t("lblHexNotEnoughGold"), true);
+            } else if (FOptionPane.showConfirmDialog(t("lblHexCustomThemesConfirm", p.name, String.format("%,d", HexCampaign.CUSTOM_THEMES_PRICE)),
+                    t("lblHexCustomThemes"))) {
+                session.unlockCustomThemes(p.name);
+                setMessage(t("lblHexCustomThemesBought"), false);
+            }
+        } else {
+            final String id = new HexCustomThemeDialog(c.customTheme(p.name)).show();
+            if (id != null) {
+                session.setCustomTheme(p.name, id);
+                setMessage(t("lblHexCustomThemesKept", HexTheme.get(id).getLabel()), false);
+            }
+        }
+        fill();
     }
 
     private void upgradeShelves() {
