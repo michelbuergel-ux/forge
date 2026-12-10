@@ -515,14 +515,38 @@ public class HexCampaign {
         return inLabyrinth();
     }
 
-    /** The party's life at the start of the next fight: what it has left in a dungeon, else its full life. */
+    /**
+     * The party's life at the start of the next fight: what it has left in a dungeon, else its full life (against a
+     * doppelganger, changed by what the relics it copied do to their wearer's enemy).
+     */
     public int partyStartLife() {
         final HexEncounter enc = pendingEncounter;
         final HexDungeon d = enc == null ? null : dungeonOf(enc);
         if (d != null && d.lifeLeft > 0) {
             return d.lifeLeft;
         }
-        return fightLife();
+        int life = fightLife();
+        for (final HexRelic relic : mirroredRelics(enc)) {
+            life += relic.enemyLife;
+        }
+        return Math.max(1, life);
+    }
+
+    /** The relics a doppelganger copied from the heads it mirrors (none for any other enemy). */
+    public List<HexRelic> mirroredRelics(final HexEncounter enc) {
+        final List<HexRelic> result = new ArrayList<>();
+        if (enc == null || !enc.doppelganger) {
+            return result;
+        }
+        for (final HexPlayer p : mirroredHeads(enc)) {
+            for (final String name : p.relics) {
+                final HexRelic relic = HexContent.get().getRelic(name);
+                if (relic != null) {
+                    result.add(relic);
+                }
+            }
+        }
+        return result;
     }
 
     /** A random of its own for dungeons placed later (old saves), so they do not change the other rolls. */
@@ -3475,7 +3499,7 @@ public class HexCampaign {
 
     /**
      * Shared life of the enemy side of a fight: the life of the enemy, ten more for every
-     * follower, and what the relics of the party do to it.
+     * follower, what the relics of the party do to it, and a doppelganger's copies of their relics.
      */
     public int enemyLife(final HexEncounter enc) {
         // the level scales the enemy's own life; the bonuses below are the same on every level
@@ -3502,6 +3526,9 @@ public class HexCampaign {
                 final HexRelic relic = HexContent.get().getRelic(name);
                 life += relic == null ? 0 : relic.enemyLife;
             }
+        }
+        for (final HexRelic relic : mirroredRelics(enc)) {
+            life += relic.life; // a doppelganger's heads wear the relics of the heads they mirror
         }
         return Math.max(1, life);
     }

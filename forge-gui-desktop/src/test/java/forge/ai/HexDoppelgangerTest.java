@@ -127,6 +127,82 @@ public class HexDoppelgangerTest extends AITest {
         AssertJUnit.assertEquals("the same ones every time", markers, mirroredMarkers(HexBattle.createPlayers(c, enc, true)));
     }
 
+    /** The names of the cards. */
+    private static List<String> names(final Iterable<? extends forge.item.IPaperCard> cards) {
+        final List<String> result = new ArrayList<>();
+        for (final forge.item.IPaperCard card : cards) {
+            result.add(card.getName());
+        }
+        return result;
+    }
+
+    /** The marker of the party head an enemy head mirrors. */
+    private static String markerOf(final RegisteredPlayer rp) {
+        for (final Map.Entry<PaperCard, Integer> e : rp.getDeck().getMain()) {
+            if (Arrays.asList(MARKERS).contains(e.getKey().getName())) {
+                return e.getKey().getName();
+            }
+        }
+        return null;
+    }
+
+    @Test
+    public void itWearsTheRelicsOfTheHeadsItMirrors() {
+        final HexCampaign c = party(2);
+        final HexEncounter enc = doppelganger(c);
+        final int enemyLife = c.enemyLife(enc);
+        c.pendingEncounter = enc;
+        final int partyLife = c.partyStartLife();
+        // Head0: in play a Talisman for one life less, an Illusory Demon for its enemy; and in play a Mantra, the enemy 5 life more
+        c.players.get(0).relics.add("Amulet of the Deceiver");
+        c.players.get(0).relics.add("Lightbringers Boots");
+        c.players.get(1).relics.add("Veteran's Circlet"); // Head1: an emblem in the command zone
+        final List<RegisteredPlayer> players = HexBattle.createPlayers(c, enc, true);
+        int seen = 0;
+        for (final RegisteredPlayer rp : players) {
+            if (rp.getTeamNumber() != HexBattle.ENEMY_TEAM) {
+                continue;
+            }
+            final List<String> inPlay = names(rp.getCardsOnBattlefield());
+            final List<String> inCommand = names(rp.getExtraCardsInCommandZone());
+            if (MARKERS[0].equals(markerOf(rp))) {
+                AssertJUnit.assertTrue(inPlay.toString(), inPlay.contains("Bloodsprout Talisman"));
+                AssertJUnit.assertTrue(inPlay.toString(), inPlay.contains("Ajani's Mantra"));
+                AssertJUnit.assertFalse(inCommand.toString(), inCommand.contains("Veteran's Circlet"));
+            } else {
+                AssertJUnit.assertEquals(MARKERS[1], markerOf(rp));
+                AssertJUnit.assertTrue(inCommand.toString(), inCommand.contains("Veteran's Circlet"));
+                AssertJUnit.assertFalse(inPlay.toString(), inPlay.contains("Bloodsprout Talisman"));
+            }
+            seen++;
+        }
+        AssertJUnit.assertEquals(2, seen);
+        // the copied amulet turns against the head it was copied from; its own one still works against the enemy
+        AssertJUnit.assertTrue(names(players.get(0).getCardsOnBattlefield()).contains("Illusory Demon"));
+        AssertJUnit.assertFalse(names(players.get(1).getCardsOnBattlefield()).contains("Illusory Demon"));
+        AssertJUnit.assertTrue(names(players.get(2).getCardsOnBattlefield()).contains("Illusory Demon"));
+        // the enemy: 5 more for the party's boots, 1 less for its own amulet; the party: the other way round
+        AssertJUnit.assertEquals(enemyLife + 4, c.enemyLife(enc));
+        AssertJUnit.assertEquals(partyLife + 4, c.partyStartLife());
+        AssertJUnit.assertEquals(c.partyStartLife(), players.get(0).getStartingLife());
+        AssertJUnit.assertEquals(c.enemyLife(enc), players.get(2).getStartingLife());
+    }
+
+    @Test
+    public void anOrdinaryEnemyCopiesNoRelics() {
+        final HexCampaign c = party(2);
+        c.players.get(0).relics.add("Lightbringers Boots");
+        final HexEncounter enc = HexContent.get().randomEncounter(HexColor.BLUE, 0.5, new Random(3));
+        c.pendingEncounter = enc;
+        AssertJUnit.assertTrue(c.mirroredRelics(enc).isEmpty());
+        AssertJUnit.assertEquals(c.fightLife(), c.partyStartLife());
+        for (final RegisteredPlayer rp : HexBattle.createPlayers(c, enc, true)) {
+            if (rp.getTeamNumber() == HexBattle.ENEMY_TEAM) {
+                AssertJUnit.assertFalse(names(rp.getCardsOnBattlefield()).contains("Ajani's Mantra"));
+            }
+        }
+    }
+
     @Test
     public void itCopiesACardOfTheHeadsOwnDeck() {
         final HexCampaign c = party(2);

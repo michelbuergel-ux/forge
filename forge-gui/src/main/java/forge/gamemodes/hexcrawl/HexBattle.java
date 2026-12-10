@@ -100,6 +100,9 @@ public final class HexBattle {
         enemy.setTeamNumber(ENEMY_TEAM);
         enemy.setStartingLife(life);
         addEquipment(enemy, enc);
+        if (enc.doppelganger) {
+            mirrorRelics(campaign, enc, 0, enemy, players);
+        }
         if (enc.collector) {
             // the Collector casts a spell for free every turn (and from New Game Plus on, from the party's own libraries too)
             final List<forge.item.IPaperCard> engine = new ArrayList<>();
@@ -136,12 +139,13 @@ public final class HexBattle {
             return;
         }
         if (enc.doppelganger) {
-            // every head of a doppelganger plays the deck of another head of the party
+            // every head of a doppelganger plays the deck of another head of the party, and wears its relics
             for (int n = 2; n <= campaign.enemyHeads(); n++) {
                 final RegisteredPlayer rp = new RegisteredPlayer(mirrorDeck(campaign, enc, n - 1));
                 rp.setPlayer(GamePlayerUtil.createAiPlayer(enc.enemyName + " " + n, avatar++));
                 rp.setTeamNumber(ENEMY_TEAM);
                 rp.setStartingLife(life);
+                mirrorRelics(campaign, enc, n - 1, rp, players);
                 applyCycle(campaign, enc, rp, n);
                 players.add(rp);
             }
@@ -234,6 +238,34 @@ public final class HexBattle {
         final List<HexPlayer> heads = campaign.mirroredHeads(enc);
         final HexPlayer p = heads.get(head % heads.size());
         return HexContent.get().toDeck(enc.enemyName, p.deck);
+    }
+
+    /**
+     * A doppelganger's head (0 for the first) wears the relics of the head of the party it mirrors, as that head does:
+     * cards in play and in the command zone, an avatar, a different hand (their life is in the enemy's shared life,
+     * see HexCampaign#enemyLife). What those relics do to their wearer's enemy is done to the party: the cards go to
+     * the mirrored head (its life is in the party's, see HexCampaign#partyStartLife).
+     * @param players the players seated so far: the heads of the party first, in the campaign's order
+     */
+    private static void mirrorRelics(final HexCampaign campaign, final HexEncounter enc, final int head, final RegisteredPlayer rp,
+            final List<RegisteredPlayer> players) {
+        final List<HexPlayer> heads = campaign.mirroredHeads(enc);
+        final HexPlayer p = heads.get(head % heads.size());
+        applyRelics(campaign, p, rp);
+        final int seat = campaign.players.indexOf(p);
+        if (head >= heads.size() || seat < 0 || seat >= players.size()) {
+            return; // a head mirrored twice turns its relics against the party once
+        }
+        final List<forge.item.IPaperCard> againstParty = new ArrayList<>();
+        for (final String name : p.relics) {
+            final HexRelic relic = HexContent.get().getRelic(name);
+            if (relic != null) {
+                addStartCards(againstParty, relic.enemyBattlefield);
+            }
+        }
+        if (!againstParty.isEmpty()) {
+            players.get(seat).addExtraCardsOnBattlefield(againstParty);
+        }
     }
 
     /**
