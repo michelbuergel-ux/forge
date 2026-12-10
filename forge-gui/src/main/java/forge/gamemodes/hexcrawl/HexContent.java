@@ -495,6 +495,36 @@ public final class HexContent {
         return result;
     }
 
+    /**
+     * The ordinary relics that chests, treasure rooms and ruined shrines may hold: those of {@link #ordinaryRelics(int)}
+     * that put no Power into play (see {@link #grantsPower}). Those are sold by the relic dealers only, at a high price.
+     */
+    public List<HexRelic> eventRelics(final int cycle) {
+        final List<HexRelic> result = new ArrayList<>();
+        for (final HexRelic relic : ordinaryRelics(cycle)) {
+            if (!grantsPower(relic)) {
+                result.add(relic);
+            }
+        }
+        return result;
+    }
+
+    private static final java.util.regex.Pattern MOX = java.util.regex.Pattern.compile("\\bMox\\b");
+
+    /** Does the relic put a Mox or a Black Lotus into play (its own cards, or those drawn at random for every fight)? */
+    public static boolean grantsPower(final HexRelic relic) {
+        final List<String> cards = new ArrayList<>(relic.battlefield);
+        cards.addAll(relic.command);
+        cards.addAll(relic.randomCards);
+        for (final String id : cards) {
+            final String name = id.split("\\|")[0];
+            if ("Black Lotus".equals(name) || MOX.matcher(name).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The trophy a boss of this colour leaves, at a tier from 1 to 3; null if there is none. */
     public HexRelic trophy(final HexColor color, final int tier) {
         return trophy(color.name(), tier);

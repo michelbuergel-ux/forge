@@ -600,7 +600,7 @@ public class HexCampaign {
     /** A relic for a free slot, else its worth in gold. */
     private void treasureRelic(final HexPlayer p, final HexReward reward, final Random rnd) {
         final HexContent content = HexContent.get();
-        final List<HexRelic> relics = content.ordinaryRelics(cycle);
+        final List<HexRelic> relics = content.eventRelics(cycle); // no Mox, no Black Lotus: the dealers sell those
         if (relics.isEmpty()) {
             return;
         }
@@ -2477,10 +2477,10 @@ public class HexCampaign {
         return cards.isEmpty() ? 0 : Math.max(1, sum / cards.size());
     }
 
-    /** The ordinary relics a head could still carry: not carried yet, for a slot that is free. */
+    /** The relics a ruined shrine may give a head: not carried yet, for a slot that is free, no Mox nor Black Lotus. */
     private List<HexRelic> freeRelics(final HexPlayer p) {
         final List<HexRelic> free = new ArrayList<>();
-        for (final HexRelic relic : HexContent.get().ordinaryRelics(cycle)) {
+        for (final HexRelic relic : HexContent.get().eventRelics(cycle)) {
             if (!p.relics.contains(relic.name) && relicInSlot(p, relic.slot) == null) {
                 free.add(relic);
             }

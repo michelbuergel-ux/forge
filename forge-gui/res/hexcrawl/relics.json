@@ -410,7 +410,7 @@
   {
     "name": "Black Lotus",
     "slot": "Right",
-    "price": 600,
+    "price": 2400,
     "battlefield": [
       "Black Lotus"
     ]
@@ -418,7 +418,7 @@
   {
     "name": "Black Lotus II",
     "slot": "Right",
-    "price": 1350,
+    "price": 5400,
     "tier": 2,
     "base": "Black Lotus",
     "battlefield": [
@@ -429,7 +429,7 @@
   {
     "name": "Black Lotus III",
     "slot": "Right",
-    "price": 3038,
+    "price": 12150,
     "tier": 3,
     "base": "Black Lotus",
     "battlefield": [
@@ -1695,7 +1695,7 @@
   {
     "name": "Mox Emerald",
     "slot": "Neck",
-    "price": 500,
+    "price": 1500,
     "battlefield": [
       "Mox Emerald"
     ]
@@ -1703,7 +1703,7 @@
   {
     "name": "Mox Emerald II",
     "slot": "Neck",
-    "price": 1125,
+    "price": 3375,
     "tier": 2,
     "base": "Mox Emerald",
     "battlefield": [
@@ -1714,7 +1714,7 @@
   {
     "name": "Mox Emerald III",
     "slot": "Neck",
-    "price": 2531,
+    "price": 7594,
     "tier": 3,
     "base": "Mox Emerald",
     "battlefield": [
@@ -1726,7 +1726,7 @@
   {
     "name": "Mox Jet",
     "slot": "Neck",
-    "price": 500,
+    "price": 1500,
     "battlefield": [
       "Mox Jet"
     ]
@@ -1734,7 +1734,7 @@
   {
     "name": "Mox Jet II",
     "slot": "Neck",
-    "price": 1125,
+    "price": 3375,
     "tier": 2,
     "base": "Mox Jet",
     "battlefield": [
@@ -1745,7 +1745,7 @@
   {
     "name": "Mox Jet III",
     "slot": "Neck",
-    "price": 2531,
+    "price": 7594,
     "tier": 3,
     "base": "Mox Jet",
     "battlefield": [
@@ -1757,7 +1757,7 @@
   {
     "name": "Mox Pearl",
     "slot": "Neck",
-    "price": 500,
+    "price": 1500,
     "battlefield": [
       "Mox Pearl"
     ]
@@ -1765,7 +1765,7 @@
   {
     "name": "Mox Pearl II",
     "slot": "Neck",
-    "price": 1125,
+    "price": 3375,
     "tier": 2,
     "base": "Mox Pearl",
     "battlefield": [
@@ -1776,7 +1776,7 @@
   {
     "name": "Mox Pearl III",
     "slot": "Neck",
-    "price": 2531,
+    "price": 7594,
     "tier": 3,
     "base": "Mox Pearl",
     "battlefield": [
@@ -1788,7 +1788,7 @@
   {
     "name": "Mox Ruby",
     "slot": "Neck",
-    "price": 500,
+    "price": 1500,
     "battlefield": [
       "Mox Ruby"
     ]
@@ -1796,7 +1796,7 @@
   {
     "name": "Mox Ruby II",
     "slot": "Neck",
-    "price": 1125,
+    "price": 3375,
     "tier": 2,
     "base": "Mox Ruby",
     "battlefield": [
@@ -1807,7 +1807,7 @@
   {
     "name": "Mox Ruby III",
     "slot": "Neck",
-    "price": 2531,
+    "price": 7594,
     "tier": 3,
     "base": "Mox Ruby",
     "battlefield": [
@@ -1819,7 +1819,7 @@
   {
     "name": "Mox Sapphire",
     "slot": "Neck",
-    "price": 500,
+    "price": 1500,
     "battlefield": [
       "Mox Sapphire"
     ]
@@ -1827,7 +1827,7 @@
   {
     "name": "Mox Sapphire II",
     "slot": "Neck",
-    "price": 1125,
+    "price": 3375,
     "tier": 2,
     "base": "Mox Sapphire",
     "battlefield": [
@@ -1838,7 +1838,7 @@
   {
     "name": "Mox Sapphire III",
     "slot": "Neck",
-    "price": 2531,
+    "price": 7594,
     "tier": 3,
     "base": "Mox Sapphire",
     "battlefield": [
@@ -3221,7 +3221,7 @@
   {
     "name": "Moxen of the Cycles",
     "slot": "Neck",
-    "price": 1125,
+    "price": 3375,
     "fromCycle": 2,
     "randomCards": [
       "Mox Pearl",
@@ -4277,7 +4277,7 @@
   {
     "name": "Arzakon's Sigil",
     "slot": "Head",
-    "price": 1000,
+    "price": 4000,
     "trophy": "ARZAKON",
     "life": 5,
     "battlefield": [
@@ -4287,7 +4287,7 @@
   {
     "name": "Arzakon's Sigil II",
     "slot": "Head",
-    "price": 2250,
+    "price": 9000,
     "tier": 2,
     "base": "Arzakon's Sigil",
     "trophy": "ARZAKON",
@@ -4300,7 +4300,7 @@
   {
     "name": "Arzakon's Sigil III",
     "slot": "Head",
-    "price": 5062,
+    "price": 20250,
     "tier": 3,
     "base": "Arzakon's Sigil",
     "trophy": "ARZAKON",
