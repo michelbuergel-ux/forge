@@ -60,6 +60,48 @@ public class HexCampaignInfoTest extends AITest {
     }
 
     @Test
+    public void testStartingGoldApartFromTheMultiplier() {
+        final java.util.function.BiFunction<Integer, Integer, forge.gamemodes.hexcrawl.HexCampaign> campaign = (start, multiplier) ->
+                forge.gamemodes.hexcrawl.HexCampaign.create("Gold", 5L, 4,
+                        java.util.Collections.singletonList(new forge.gamemodes.hexcrawl.HexPlayer("Ann", false)), start, multiplier,
+                        forge.gamemodes.hexcrawl.HexDifficulty.NORMAL);
+
+        // the choices: from 180 up, the usual 300 among them
+        final int[] choices = forge.gamemodes.hexcrawl.HexCampaign.START_GOLDS;
+        AssertJUnit.assertEquals(180, choices[0]);
+        AssertJUnit.assertTrue(Arrays.stream(choices).anyMatch(g -> g == forge.gamemodes.hexcrawl.HexCampaign.DEFAULT_START_GOLD));
+        for (int i = 1; i < choices.length; i++) {
+            AssertJUnit.assertTrue(choices[i] > choices[i - 1]);
+        }
+
+        // much gold to start with, rewards as normal
+        final forge.gamemodes.hexcrawl.HexCampaign rich = campaign.apply(1200, 1);
+        AssertJUnit.assertEquals(1200, rich.player("Ann").gold);
+        AssertJUnit.assertEquals("a friend who joins later starts alike", 1200, rich.addPlayer("Bob").gold);
+        final HexEncounter enc = HexContent.get().randomEncounter(HexColor.GREEN, 0.5, new Random(1));
+        rich.pendingEncounter = enc;
+        rich.resolveBattle(true);
+        AssertJUnit.assertEquals(enc.gold, rich.pendingRewards.get(0).gold);
+
+        // little gold to start with, rewards twenty times
+        final forge.gamemodes.hexcrawl.HexCampaign lean = campaign.apply(60, 20);
+        AssertJUnit.assertEquals(60, lean.player("Ann").gold);
+        lean.pendingEncounter = enc;
+        lean.resolveBattle(true);
+        AssertJUnit.assertEquals(20 * enc.gold, lean.pendingRewards.get(0).gold);
+
+        // New Game Plus: a friend joining in the second cycle gets its bonus, not the multiplier
+        rich.cycle = 2;
+        AssertJUnit.assertEquals(1200 * (100 + forge.gamemodes.hexcrawl.HexCampaign.GOLD_PERCENT_PER_CYCLE) / 100, rich.startingGold());
+
+        // a campaign saved before the two were apart: the base times its multiplier, as it was
+        rich.cycle = 1;
+        rich.startGold = -1;
+        rich.goldMultiplier = 5;
+        AssertJUnit.assertEquals(5 * forge.gamemodes.hexcrawl.HexCampaign.START_GOLD, rich.addPlayer("Cid").gold);
+    }
+
+    @Test
     public void testScoutReportOfAnEnemy() {
         final HexContent content = HexContent.get();
         final HexEncounter enc = content.randomEncounter(HexColor.RED, 0.5, new Random(7));

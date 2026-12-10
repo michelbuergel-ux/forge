@@ -59,9 +59,10 @@ import net.miginfocom.swing.MigLayout;
  */
 final class HexNewCampaignPage extends JPanel {
     /** What the page was filled in with. */
-    record Settings(String name, int companions, int goldMultiplier, HexDifficulty difficulty, boolean host, boolean teamPermanents) { }
+    record Settings(String name, int companions, int startGold, int goldMultiplier, HexDifficulty difficulty, boolean host,
+            boolean teamPermanents) { }
 
-    /** The gold a new campaign starts with chosen: five times the normal. */
+    /** The gold multiplier a new campaign starts with chosen: five times the normal. */
     static final int DEFAULT_GOLD = 5;
     private static final int PLATE_W = 640;
     private static final int TEXT_W = PLATE_W - 64;
@@ -71,6 +72,7 @@ final class HexNewCampaignPage extends JPanel {
     private final JTextField txtName = field(false);
     private final JPanel nameNote = holder();
     private final List<Pill> companionPills = new ArrayList<>();
+    private final List<Pill> startGoldPills = new ArrayList<>();
     private final List<Pill> goldPills = new ArrayList<>();
     private final List<Pill> difficultyPills = new ArrayList<>();
     private final JPanel difficultyNote = holder();
@@ -93,6 +95,7 @@ final class HexNewCampaignPage extends JPanel {
     });
 
     private int companions;
+    private int startGoldChoice;
     private int goldChoice;
     private HexDifficulty difficulty = HexDifficulty.NORMAL;
     private boolean host;
@@ -141,6 +144,19 @@ final class HexNewCampaignPage extends JPanel {
         }
         plate.add(difficultyRow, "gaptop 8, growx 0");
         plate.add(difficultyNote, "gaptop 6");
+
+        plate.add(new Heading(t("lblHexSetupStartGold")), "gaptop 18");
+        final JPanel startGoldRow = row();
+        for (int i = 0; i < HexCampaign.START_GOLDS.length; i++) {
+            final int n = i;
+            final int g = HexCampaign.START_GOLDS[i];
+            final Pill pill = new Pill(g == HexCampaign.DEFAULT_START_GOLD ? t("lblHexStartGoldNormal", String.valueOf(g)) : String.valueOf(g));
+            pill.addActionListener(e -> { startGoldChoice = n; update(); });
+            startGoldPills.add(pill);
+            startGoldRow.add(pill, "h 34!, wmin 56");
+        }
+        plate.add(startGoldRow, "gaptop 8, growx 0");
+        plate.add(wrapped(t("lblHexSetupStartGoldHint"), body(Font.PLAIN, 12f), FAINT, TEXT_W), "gaptop 6");
 
         plate.add(new Heading(t("lblHexSetupGold")), "gaptop 18");
         final JPanel goldRow = row();
@@ -233,6 +249,7 @@ final class HexNewCampaignPage extends JPanel {
     void open(final String defaultName) {
         txtName.setText(defaultName);
         companions = 0;
+        startGoldChoice = Math.max(0, java.util.Arrays.stream(HexCampaign.START_GOLDS).boxed().toList().indexOf(HexCampaign.DEFAULT_START_GOLD));
         goldChoice = Math.max(0, java.util.Arrays.stream(HexCampaign.GOLD_MULTIPLIERS).boxed().toList().indexOf(DEFAULT_GOLD));
         difficulty = HexDifficulty.NORMAL;
         teamPermanents = false;
@@ -258,8 +275,8 @@ final class HexNewCampaignPage extends JPanel {
             return;
         }
         close();
-        onStart.accept(new Settings(txtName.getText().trim(), companions, HexCampaign.GOLD_MULTIPLIERS[goldChoice], difficulty, host,
-                teamPermanents));
+        onStart.accept(new Settings(txtName.getText().trim(), companions, HexCampaign.START_GOLDS[startGoldChoice],
+                HexCampaign.GOLD_MULTIPLIERS[goldChoice], difficulty, host, teamPermanents));
     }
 
     private void cancel() {
@@ -273,6 +290,9 @@ final class HexNewCampaignPage extends JPanel {
     private void update() {
         for (int i = 0; i < companionPills.size(); i++) {
             companionPills.get(i).setActive(i == companions);
+        }
+        for (int i = 0; i < startGoldPills.size(); i++) {
+            startGoldPills.get(i).setActive(i == startGoldChoice);
         }
         for (int i = 0; i < goldPills.size(); i++) {
             goldPills.get(i).setActive(i == goldChoice);

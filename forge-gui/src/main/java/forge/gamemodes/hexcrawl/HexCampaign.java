@@ -49,6 +49,10 @@ public class HexCampaign {
     public static final int PICKED_THEMES = 2;
     /** The gold multipliers a new campaign can be started with (starting gold, fight rewards, bounties). */
     public static final int[] GOLD_MULTIPLIERS = { 1, 2, 3, 5, 10, 20 };
+    /** The starting gold a new campaign can be set up with, apart from its gold multiplier. */
+    public static final int[] START_GOLDS = { 180, 300, 600, 1200, 2500, 5000 };
+    /** The usual starting gold: what five times the gold gave when the two were one setting. */
+    public static final int DEFAULT_START_GOLD = 300;
     /** Every head picks a perk after this many won fights. */
     public static final int PERK_EVERY_WINS = 10;
     /** Perks came this often before: a campaign saved then keeps what it earned so (see {@link #perkBaseWins}). */
@@ -156,8 +160,13 @@ public class HexCampaign {
     public int steps;
     /** Shared life total of the party at the start of a fight. */
     public int teamLife = 20;
-    /** Multiplies the starting gold and all gold rewards (fights and bounties); 1 = normal. */
+    /** Multiplies all gold rewards (fights and bounties); 1 = normal. The starting gold is {@link #startGold}. */
     public int goldMultiplier = 1;
+    /**
+     * The gold every head starts with, also a friend who joins later (in New Game Plus with the cycle's bonus), chosen
+     * apart from the gold multiplier. -1 in campaigns saved before it was: those keep the base times their multiplier.
+     */
+    public int startGold = -1;
     /**
      * Team permanents, chosen when the campaign starts: in its fights the permanents of a whole team count as the
      * ones "you control" for every head of the team (the enemy's too); see GameRules#hasTeamSharedPermanents.
@@ -270,13 +279,21 @@ public class HexCampaign {
         return create(name, seed, radius, players, goldMultiplier, HexDifficulty.NORMAL);
     }
 
+    /** A campaign whose heads start with the base gold times the multiplier, as when the two were one setting. */
     public static HexCampaign create(final String name, final long seed, final int radius, final List<HexPlayer> players,
             final int goldMultiplier, final HexDifficulty difficulty0) {
+        return create(name, seed, radius, players, START_GOLD * Math.max(1, goldMultiplier), goldMultiplier, difficulty0);
+    }
+
+    /** A new campaign: its heads start with this much gold, and its gold rewards are multiplied by the multiplier. */
+    public static HexCampaign create(final String name, final long seed, final int radius, final List<HexPlayer> players,
+            final int startGold, final int goldMultiplier, final HexDifficulty difficulty0) {
         final HexCampaign c = new HexCampaign();
         c.name = name;
         c.perkBaseWins = 0; // perks every PERK_EVERY_WINS won fights from the start
         c.perkBasePerks = 0;
         c.goldMultiplier = Math.max(1, goldMultiplier);
+        c.startGold = Math.max(0, startGold);
         c.importRoutes = new ArrayList<>(); // imports are bought, route by route
         c.difficulty = HexDifficulty.of(difficulty0);
         c.teamLife = c.difficulty.teamLife;
@@ -286,7 +303,7 @@ public class HexCampaign {
         c.rollAdvantages(c.difficulty.startAdvantages, 2, null);
         final HexContent content = HexContent.get();
         for (final HexPlayer p : players) {
-            p.gold = c.gold(START_GOLD);
+            p.gold = c.startingGold();
             p.deck = content.starterDeck(c.random());
             c.players.add(p);
         }
@@ -1184,7 +1201,7 @@ public class HexCampaign {
     /** A new head joins the party (a friend connecting to a running campaign) with a starter deck. */
     public HexPlayer addPlayer(final String playerName) {
         final HexPlayer p = new HexPlayer(playerName, false);
-        p.gold = gold(START_GOLD);
+        p.gold = startingGold();
         p.deck = HexContent.get().starterDeck(random());
         players.add(p);
         log(msg("lblHexJournalJoined", playerName));
@@ -3125,9 +3142,19 @@ public class HexCampaign {
         return true;
     }
 
-    /** A gold reward (starting gold, a fight's reward, a bounty) with the campaign's gold multiplier. */
+    /** A gold reward (a fight's reward, a bounty) with the campaign's gold multiplier. */
     public int gold(final int base) {
-        return base * Math.max(1, goldMultiplier) * (100 + GOLD_PERCENT_PER_CYCLE * Math.max(0, cycle - 1)) / 100;
+        return cycleGold(base * Math.max(1, goldMultiplier));
+    }
+
+    /** The gold a head starts with: the campaign's starting gold (not multiplied), in New Game Plus with the cycle's bonus. */
+    public int startingGold() {
+        return cycleGold(startGold >= 0 ? startGold : START_GOLD * Math.max(1, goldMultiplier));
+    }
+
+    /** Gold with the bonus of New Game Plus: GOLD_PERCENT_PER_CYCLE more for every cycle after the first. */
+    private int cycleGold(final int gold) {
+        return gold * (100 + GOLD_PERCENT_PER_CYCLE * Math.max(0, cycle - 1)) / 100;
     }
 
     // ------------------------------------------------------------------ shop themes
