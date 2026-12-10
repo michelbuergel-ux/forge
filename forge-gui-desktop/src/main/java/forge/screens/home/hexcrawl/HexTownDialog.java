@@ -1893,7 +1893,7 @@ final class HexTownDialog {
             final HexColor color = c.inTown() ? c.tile().color : null;
             if (own != null && color != null) {
                 final boolean here = c.themeChoices(p.name).contains(own);
-                workshopStatus.add(wrapped(here ? t("lblHexCustomThemesHere") : t("lblHexCustomThemesNotHere", t(color.getLabelKey())),
+                workshopStatus.add(wrapped(here ? t("lblHexCustomThemesHere") : t("lblHexCustomThemesNotHere", t("lblHexQueryColour_" + color.getSymbol())),
                         body(Font.PLAIN, 14f), MUTED, wide), "gaptop 8");
             }
             btnWorkshop.setText(t(own == null ? "lblHexCustomThemesMake" : "lblHexCustomThemesEdit"));
