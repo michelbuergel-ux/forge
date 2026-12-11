@@ -26,6 +26,7 @@ public class RegisteredPlayer {
     private int startingHand = 7;
     /** Cards the player draws in each of its draw steps on top of the normal one (set up by a game mode). */
     private int extraDrawsPerTurn = 0;
+    private int extraFreeMulligans = 0;
     private int manaShards = 0;
     private Iterable<IPaperCard> extraCardsOnBattlefield = null;
     private Iterable<IPaperCard> extraCardsInCommandZone = null;
@@ -117,6 +118,14 @@ public class RegisteredPlayer {
 
     public int getExtraDrawsPerTurn() {
         return extraDrawsPerTurn;
+    }
+
+    /** Mulligans that cost the player no card, beyond the free first one some games give (see AbstractMulligan#freeMulligans). */
+    public int getExtraFreeMulligans() {
+        return extraFreeMulligans;
+    }
+    public void setExtraFreeMulligans(int extraFreeMulligans0) {
+        this.extraFreeMulligans = Math.max(0, extraFreeMulligans0);
     }
     public void setExtraDrawsPerTurn(int extraDraws0) {
         this.extraDrawsPerTurn = Math.max(0, extraDraws0);

@@ -580,13 +580,21 @@ public class HexCampaign {
         final HexEncounter enc = pendingEncounter;
         final HexDungeon d = enc == null ? null : dungeonOf(enc);
         if (d != null && d.lifeLeft > 0) {
-            return d.lifeLeft;
+            return d.lifeLeft + ironWillLife(enc);
         }
-        int life = fightLife();
+        int life = fightLife() + ironWillLife(enc);
         for (final HexRelic relic : mirroredRelics(enc)) {
             life += relic.enemyLife;
         }
         return Math.max(1, life);
+    }
+
+    /** The Iron Will perk: life for every head that has it, by the enemy's threat (escalation), up to its most. */
+    public int ironWillLife(final HexEncounter enc) {
+        if (enc == null || enc.threat <= 0) {
+            return 0;
+        }
+        return HexPerk.IRON_WILL.count(players) * Math.min(HexPerk.IRON_WILL_MAX, HexPerk.IRON_WILL_PER_THREAT * enc.threat);
     }
 
     /** The relics a doppelganger copied from the heads it mirrors (none for any other enemy). */
@@ -2221,7 +2229,8 @@ public class HexCampaign {
                     dungeon.see(dungeon.here()); // the enemy no longer blocks the view
                 }
                 final int left = lastFight != null && lastFight.partyLife > 0 ? lastFight.partyLife : fightLife();
-                dungeon.lifeLeft = Math.min(fightLife() + DUNGEON_SHRINE_LIFE * dungeon.buffCount("LIFE"), left + difficulty().dungeonHeal);
+                dungeon.lifeLeft = Math.min(fightLife() + DUNGEON_SHRINE_LIFE * dungeon.buffCount("LIFE"),
+                        left + difficulty().dungeonHeal + HexPerk.FIELD_MEDIC_LIFE * HexPerk.FIELD_MEDIC.count(players));
                 if (enc.isGuardian()) {
                     dungeon.cleared = true;
                     dungeon.reset(); // the party is out again, on the dungeon's field
@@ -2239,14 +2248,16 @@ public class HexCampaign {
                 final HexReward reward = new HexReward();
                 reward.playerName = p.name;
                 // escalation: a little more gold for every point of the enemy's budget
-                reward.gold = withGoldBonus(p, gold(enc.gold) * (boostDoubleGold ? 2 : 1) * (100 + THREAT_GOLD_PERCENT * enc.threat) / 100);
+                reward.gold = withGoldBonus(p, gold(enc.gold) * (boostDoubleGold ? 2 : 1) * (100 + THREAT_GOLD_PERCENT * enc.threat
+                        + (enc.elite ? HexPerk.ELITE_HUNTER_GOLD_PERCENT * HexPerk.ELITE_HUNTER.count(p) : 0)) / 100);
                 final Random rnd = random();
                 if (enc.doppelganger) {
                     // a copy of any card of the head's own deck
                     reward.copy = true;
                     reward.cards.addAll(doppelgangerCopies(p));
                 }
-                final int choices = REWARD_CHOICES + (enc.elite ? 1 : 0); // an elite: one card more to choose from
+                // an elite: one card more to choose from (and one more per elite hunter perk); the scavenger perk: one more
+                final int choices = REWARD_CHOICES + (enc.elite ? 1 + HexPerk.ELITE_HUNTER.count(p) : 0) + HexPerk.SCAVENGER.count(p);
                 for (int i = 0; !enc.doppelganger && i < choices * 4 && reward.cards.size() < choices; i++) {
                     final String card = content.randomAnteCard(enc, rnd);
                     if (card == null) {
@@ -2293,7 +2304,8 @@ public class HexCampaign {
                 quests.remove(quest);
                 questsDone++;
                 for (final HexPlayer p : players) {
-                    earn(p, withGoldBonus(p, gold(quest.gold))); // the bounty: the same for every head (plus perks)
+                    // the bounty: the same for every head (plus perks: the gold bonus, the bounty hunter)
+                    earn(p, withGoldBonus(p, gold(quest.gold) * (100 + HexPerk.BOUNTY_HUNTER_PERCENT * HexPerk.BOUNTY_HUNTER.count(p)) / 100));
                 }
                 log(msg("lblHexJournalQuestDone", quest.enemyName, String.valueOf(gold(quest.gold))));
             }
@@ -2566,7 +2578,7 @@ public class HexCampaign {
             }
             final List<HexPerk> open = new ArrayList<>();
             for (final HexPerk perk : HexPerk.values()) {
-                if (perk.count(p) < perk.maxStacks && battlesWon >= perk.fromWins) {
+                if (perk.count(p) < perk.maxStacks && battlesWon >= perk.fromWins && (escalation || !perk.needsEscalation)) {
                     open.add(perk);
                 }
             }

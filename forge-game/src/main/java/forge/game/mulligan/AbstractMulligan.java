@@ -21,6 +21,15 @@ public abstract class AbstractMulligan {
 
     public Player getPlayer() { return player; }
 
+    /**
+     * How many mulligans cost the player no card: the first one in some games (Two-Headed Giant, Brawl, team games),
+     * and the extra ones the player was given (RegisteredPlayer#getExtraFreeMulligans).
+     */
+    protected int freeMulligans() {
+        final forge.game.player.RegisteredPlayer rp = player.getRegisteredPlayer();
+        return (firstMulliganFree ? 1 : 0) + (rp == null ? 0 : rp.getExtraFreeMulligans());
+    }
+
     public void beforeFirstMulligan() {}
     public abstract boolean canMulligan();
     public abstract int handSizeAfterNextMulligan();

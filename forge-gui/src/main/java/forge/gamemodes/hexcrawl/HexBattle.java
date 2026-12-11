@@ -426,6 +426,18 @@ public final class HexBattle {
         if (hand != 0) {
             rp.setStartingHand(Math.max(1, rp.getStartingHand() + hand));
         }
+        // the perks with an emblem (one per time taken) and free mulligans
+        final List<forge.item.IPaperCard> perkEmblems = new ArrayList<>();
+        for (final HexPerk perk : HexPerk.values()) {
+            final forge.item.IPaperCard emblem = perk.emblem() == null ? null : HexContent.get().findStartCard(perk.emblem());
+            for (int i = 0; emblem != null && i < perk.count(p); i++) {
+                perkEmblems.add(emblem);
+            }
+        }
+        if (!perkEmblems.isEmpty()) {
+            rp.addExtraCardsInCommandZone(perkEmblems);
+        }
+        rp.setExtraFreeMulligans(HexPerk.FREE_MULLIGAN.count(p));
         int lands = HexPerk.START_LAND.count(p) + (campaign.boostLand ? 1 : 0) + (biome == null ? 0 : biome.partyLands)
                 + campaign.dungeonBuff("LAND");
         // a ley line: a land of the head's own deck, taken out of its library (a basic land, as above, if it has none)

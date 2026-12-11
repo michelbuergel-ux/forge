@@ -1,0 +1,5 @@
+Name:Perk: Thrift
+ManaCost:no cost
+Types:Enchantment
+S:Mode$ ReduceCost | EffectZone$ Command | ValidCard$ Card | Activator$ You | Type$ Spell | OnlyFirstSpell$ True | Amount$ 1 | Description$ The first spell you cast each turn costs {1} less to cast.
+Oracle:The first spell you cast each turn costs {1} less to cast.
