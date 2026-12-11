@@ -306,6 +306,7 @@ public final class HexCampaignIO {
                 continue;
             }
             c.settlePerks(); // a save from when perks came more often keeps what it earned
+            c.layFog(); // a save from before the fog of war gets it, over what the party has not seen
             if (candidate.equals(f)) {
                 backup(f, name, true); // the campaign as it was when it was opened
                 return c;

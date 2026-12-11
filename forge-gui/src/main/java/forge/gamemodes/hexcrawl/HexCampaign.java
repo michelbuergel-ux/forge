@@ -124,6 +124,12 @@ public class HexCampaign {
      */
     public static final int[] SHELF_TIER_PRICES = { 1000, 2000, 4000 };
     public static final int SHELF_TIER_CARDS = 4;
+    /**
+     * Fog of war: without a lantern the party sees the fields next to it; each magic lantern, bought in a town for the
+     * party and for good, lets it see one field further. The price of each lantern, on every gold setting.
+     */
+    public static final int BASE_SIGHT = 1;
+    public static final int[] LANTERN_PRICES = { 250, 500, 1000, 2000, 4000 };
     /** The Collector starts with these in play; the second only from New Game Plus on. */
     public static final String COLLECTOR_ENGINE = "Maelstrom Nexus";
     public static final String COLLECTOR_ENGINE_HARD = "Mind's Dilation";
@@ -202,7 +208,10 @@ public class HexCampaign {
     public List<String> lastEventOwners = new ArrayList<>();
     /** Ready check: the heads that looked at their deck since the pending fight came up. */
     public List<String> deckChecked = new ArrayList<>();
-    /** How far the party sees: enemies on fields up to this many steps away are shown on the map. */
+    /**
+     * How far the party scouts: on fields up to this many steps away it is decided whether an enemy roams there. They
+     * show on the map only while their field is in sight (see {@link #sightRange()}), and lanterns do not scout further.
+     */
     public static final int SIGHT = 2;
     /** Chance in percent that an enemy roams a field when the party sees it for the first time. */
     public int encounterChance = 30;
@@ -259,6 +268,10 @@ public class HexCampaign {
     public List<String> importRoutes;
     /** The tiers of bigger shelves the party bought (0 to SHELF_TIER_PRICES.length), for good. */
     public int shelfTier;
+    /** The magic lanterns the party bought (0 to LANTERN_PRICES.length), for good: see {@link #sightRange()}. */
+    public int lanterns;
+    /** The fog of war lies over this map (false in a save from before there was fog: see {@link #layFog()}). */
+    public boolean fogLaid;
     /** The party lost to Arzakon in this cycle: he withdrew and does not return before the next one. */
     public boolean arzakonWithdrew;
     /** The last town the party freed (thanked once on every screen), and a counter for it. */
@@ -318,6 +331,7 @@ public class HexCampaign {
         map = HexMap.generate(mapSeed, radius);
         partyQ = prevQ = map.startQ;
         partyR = prevR = map.startR;
+        fogLaid = true; // a new map lies in the fog: the party sees it as it goes (see scout())
         final HexContent content = HexContent.get();
         final Set<String> townNames = new java.util.HashSet<>();
         final java.util.Map<String, Integer> partsUsed = new java.util.HashMap<>();
@@ -1324,6 +1338,7 @@ public class HexCampaign {
      * (see {@link #reshuffleEnemies()}).
      */
     public void scout() {
+        reveal();
         final List<HexTile> inSight = new ArrayList<>();
         for (final HexTile t : map.tiles.values()) {
             final int far = HexMap.distance(t.q, t.r, partyQ, partyR);
@@ -1432,6 +1447,107 @@ public class HexCampaign {
         scout();
     }
 
+    // ------------------------------------------------------------------ the fog of war
+
+    /** How far the party sees: the fields next to it, and one further for each lantern it bought. */
+    public int sightRange() {
+        return BASE_SIGHT + Math.max(0, Math.min(lanterns, LANTERN_PRICES.length));
+    }
+
+    /** Is the field in sight of the party right now (its enemies and events show)? */
+    public boolean inSight(final HexTile t) {
+        return t != null && HexMap.distance(t.q, t.r, partyQ, partyR) <= sightRange();
+    }
+
+    /**
+     * Does the party know this field: it is in sight, or was once? The places that open in the course of a cycle, the
+     * five-colour town and dungeon and the Vault of the Lost, are known as soon as they open, and so is the tower the
+     * party paid for: the journal tells where they are. The final boss's stronghold in the centre is always known.
+     */
+    public boolean isKnown(final HexTile t) {
+        if (t == null) {
+            return false;
+        }
+        return t.discovered || inSight(t) || t.rainbow || t.poi == HexPoi.TOWER
+                || t.poi == HexPoi.BOSS && t.color == HexColor.COLORLESS
+                || t.poi == HexPoi.DUNGEON && t.dungeon != null && (t.dungeon.multicolor || t.dungeon.vault);
+    }
+
+    /**
+     * Does the map show what stands on this field? An enemy or an event only while it is in sight; the guard of a
+     * place (a besieger, an archmage) wherever the place is known; a wanted enemy anywhere (the notice board said where).
+     */
+    public boolean showsOccupant(final HexTile t) {
+        if (t == null) {
+            return false;
+        }
+        return questAt(t.q, t.r) != null || inSight(t) || t.poi != HexPoi.NONE && isKnown(t);
+    }
+
+    /** Every field in sight is discovered: it stays on the map from now on. */
+    public void reveal() {
+        layFog();
+        final int range = sightRange();
+        for (final HexTile t : map.tiles.values()) {
+            if (!t.discovered && HexMap.distance(t.q, t.r, partyQ, partyR) <= range) {
+                t.discovered = true;
+            }
+        }
+    }
+
+    /**
+     * A save from before there was fog gets it: the party knows the fields it has been to and those next to them, the
+     * fields it sees around it and the strongholds it has beaten; the rest lies in the fog.
+     */
+    public void layFog() {
+        if (fogLaid || map == null) {
+            return;
+        }
+        fogLaid = true;
+        for (final HexTile t : map.tiles.values()) {
+            if (t.explored) {
+                t.discovered = true;
+                for (final HexTile n : map.neighbors(t)) {
+                    n.discovered = true;
+                }
+            }
+            if (t.scouted || t.poi == HexPoi.BOSS && t.cleared) {
+                t.discovered = true;
+            }
+        }
+        reveal();
+    }
+
+    /** All the lanterns are bought. */
+    public boolean lanternsFull() {
+        return lanterns >= LANTERN_PRICES.length;
+    }
+
+    /** What the next lantern costs (0 once all are bought). */
+    public int lanternPrice() {
+        return lanternsFull() ? 0 : LANTERN_PRICES[Math.max(0, lanterns)];
+    }
+
+    /** May a head buy the next magic lantern now: in a town (not besieged), a lantern left, and it can pay? */
+    public boolean mayBuyLantern(final String playerName) {
+        final HexPlayer p = player(playerName);
+        return p != null && !lanternsFull() && inTown() && tile().siege == null && p.gold >= lanternPrice();
+    }
+
+    /** A head buys the next magic lantern for the party, for good: it sees a field further, at once. */
+    public boolean buyLantern(final String playerName) {
+        if (!mayBuyLantern(playerName)) {
+            return false;
+        }
+        final HexPlayer p = player(playerName);
+        final int price = lanternPrice();
+        spend(p, price);
+        lanterns++;
+        reveal();
+        log(msg("lblHexJournalLantern", p.name, String.valueOf(lanterns), String.valueOf(sightRange()), String.valueOf(price)));
+        return true;
+    }
+
     // ------------------------------------------------------------------ marching
 
     /**
@@ -1476,9 +1592,9 @@ public class HexCampaign {
         return path;
     }
 
-    /** May the party set out for this far field (one it has seen, not next to it, not a fast-travel town)? */
+    /** May the party set out for this far field (one it knows, not next to it, not a fast-travel town)? */
     public boolean canRoute(final HexTile goal) {
-        if (goal == null || isHeld() || inLabyrinth() || goal == tile() || isAdjacent(goal) || !(goal.explored || goal.scouted)) {
+        if (goal == null || isHeld() || inLabyrinth() || goal == tile() || isAdjacent(goal) || !isKnown(goal)) {
             return false;
         }
         if (canFastTravel(goal)) {

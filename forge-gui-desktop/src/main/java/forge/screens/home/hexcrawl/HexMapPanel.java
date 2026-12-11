@@ -419,6 +419,22 @@ public class HexMapPanel extends JPanel {
         return p;
     }
 
+    /** A field the party has never seen: dark grey fog, no colour, finely hatched (see drawHatch). */
+    static final Color UNSEEN = new Color(0x2D3034);
+
+    /** The fog's hatching over a field never seen, so it is not taken for dim black land. */
+    private static void drawHatch(final Graphics2D g0, final Polygon hex, final double cx, final double cy, final double size) {
+        final Graphics2D g = (Graphics2D) g0.create();
+        g.clip(hex);
+        g.setColor(new Color(255, 255, 255, 22));
+        g.setStroke(new BasicStroke(1f));
+        final double step = Math.max(4, size / 3.2);
+        for (double d = -2 * size; d <= 2 * size; d += step) {
+            g.drawLine((int) Math.round(cx + d - size), (int) Math.round(cy + size), (int) Math.round(cx + d + size), (int) Math.round(cy - size));
+        }
+        g.dispose();
+    }
+
     private static Color blend(final Color a, final Color b, final double share) {
         return new Color((int) (a.getRed() * (1 - share) + b.getRed() * share),
                 (int) (a.getGreen() * (1 - share) + b.getGreen() * share),
@@ -435,9 +451,15 @@ public class HexMapPanel extends JPanel {
         if (t == null) {
             return null;
         }
-        final StringBuilder sb = new StringBuilder(loc.getMessage(t.rainbow ? "lblHexRainbowTown" : t.color.getLabelKey()));
+        final boolean known = campaign.isKnown(t);
+        if (!known && campaign.questAt(t.q, t.r) == null) {
+            return "<html>" + loc.getMessage("lblHexFogUnknown") + "</html>"; // the fog: nothing to tell
+        }
+        final StringBuilder sb = new StringBuilder(loc.getMessage(!known ? "lblHexFogUnknown" : t.rainbow ? "lblHexRainbowTown" : t.color.getLabelKey()));
         final forge.gamemodes.hexcrawl.HexBiomeRule rule = forge.gamemodes.hexcrawl.HexBiomeRule.forField(campaign, t);
-        if (t.poi == HexPoi.TOWN) {
+        if (!known) {
+            // a wanted enemy in the fog: only what the notice board said
+        } else if (t.poi == HexPoi.TOWN) {
             sb.append(" – ").append(loc.getMessage("lblHexTown")).append(' ').append(t.name);
         } else if (t.poi == HexPoi.TOWER) {
             sb.append(" – ").append(loc.getMessage("lblHexTower")).append('\n').append(loc.getMessage("lblHexTowerHint",
@@ -474,7 +496,8 @@ public class HexMapPanel extends JPanel {
             }
         }
         final HexQuest quest = campaign.questAt(t.q, t.r);
-        final HexEncounter enemy = campaign.enemyAt(t);
+        final boolean shown = campaign.showsOccupant(t);
+        final HexEncounter enemy = shown ? campaign.enemyAt(t) : null;
         if (enemy != null) {
             final String life = String.valueOf(campaign.enemyLife(enemy));
             if (quest != null) {
@@ -494,15 +517,18 @@ public class HexMapPanel extends JPanel {
             sb.append(HexCrawlPanel.enemyExtras(campaign, enemy));
             // scouting: what the party knows of the enemy's deck before the fight
             sb.append(HexCrawlPanel.scoutReport(campaign, enemy));
-        } else if (forge.gamemodes.hexcrawl.HexEvent.of(t.event) != null) {
+        } else if (shown && forge.gamemodes.hexcrawl.HexEvent.of(t.event) != null) {
             final forge.gamemodes.hexcrawl.HexEvent event = forge.gamemodes.hexcrawl.HexEvent.of(t.event);
             sb.append(" – ").append(event.getLabel()).append('\n').append(event.getDescription());
         }
-        if (rule != null && t.poi != HexPoi.TOWN) {
+        if (rule != null && known && t.poi != HexPoi.TOWN) {
             sb.append('\n').append(loc.getMessage(rule.getLabelKey()));
         }
         if (t.freed) {
             sb.append('\n').append(loc.getMessage("lblHexTownFreed", String.valueOf(forge.gamemodes.hexcrawl.HexCampaign.SIEGE_DISCOUNT_PERCENT)));
+        }
+        if (known && !campaign.inSight(t)) {
+            sb.append('\n').append(loc.getMessage("lblHexFogRemembered"));
         }
         if (t.poi == HexPoi.TOWN && (t.explored || t.rainbow) && t.siege == null && t != campaign.tile() && !campaign.isAdjacent(t)) {
             sb.append('\n').append(loc.getMessage("lblHexFastTravelHint", String.valueOf(forge.gamemodes.hexcrawl.HexCampaign.FAST_TRAVEL_GOLD)));
@@ -523,14 +549,24 @@ public class HexMapPanel extends JPanel {
         final double size = hexSize();
         final Color fog = new Color(0x15171A);
         final HexTile here = campaign.tile();
+        final java.util.Set<HexTile> known = new java.util.HashSet<>();
+        for (final HexTile t : campaign.map.tiles.values()) {
+            if (campaign.isKnown(t)) {
+                known.add(t);
+            }
+        }
 
         for (final HexTile t : campaign.map.tiles.values()) {
             final double cx = centerX(t, size);
             final double cy = centerY(t, size);
             final Polygon hex = hexagon(cx, cy, size - 1);
+            // the fog of war: in sight in full colour, seen before dimmed, never seen grey
             final Color base = new Color(t.color.getRgb());
-            g.setColor(t.explored || t.scouted ? base : blend(base, fog, 0.42));
+            g.setColor(!known.contains(t) ? UNSEEN : campaign.inSight(t) ? base : blend(base, fog, 0.42));
             g.fillPolygon(hex);
+            if (!known.contains(t)) {
+                drawHatch(g, hex, cx, cy, size);
+            }
             g.setColor(new Color(0, 0, 0, 110));
             g.setStroke(new BasicStroke(1f));
             g.drawPolygon(hex);
@@ -547,8 +583,8 @@ public class HexMapPanel extends JPanel {
 
         final Font small = getFont().deriveFont(Font.BOLD, (float) Math.max(9, size * 0.36));
         for (final HexTile t : campaign.map.tiles.values()) {
-            if (t.poi == HexPoi.NONE) {
-                continue;
+            if (t.poi == HexPoi.NONE || !known.contains(t)) {
+                continue; // a place in the fog stays hidden until the party sees it
             }
             final boolean guarded = t.siege != null || t.poi == HexPoi.DUNGEON && campaign.enemyAt(t) != null;
             final int cx = (int) Math.round(centerX(t, size) + (guarded ? size * 0.2 : 0)); // room for the enemy before the gates
@@ -595,7 +631,7 @@ public class HexMapPanel extends JPanel {
 
         // enemies in plain sight: their picture, and a heart with their life
         for (final HexTile t : campaign.map.tiles.values()) {
-            final HexEncounter enemy = campaign.enemyAt(t);
+            final HexEncounter enemy = campaign.showsOccupant(t) ? campaign.enemyAt(t) : null;
             if (enemy == null) {
                 continue;
             }
@@ -639,7 +675,7 @@ public class HexMapPanel extends JPanel {
 
         // events in plain sight: a golden coin with a question mark
         for (final HexTile t : campaign.map.tiles.values()) {
-            if (t.event == null || campaign.enemyAt(t) != null) {
+            if (t.event == null || campaign.enemyAt(t) != null || !campaign.showsOccupant(t)) {
                 continue;
             }
             drawEventCoin(g, (int) Math.round(centerX(t, size)), (int) Math.round(centerY(t, size)), size);
@@ -911,9 +947,13 @@ public class HexMapPanel extends JPanel {
         entries.add(new Object[] { (Symbol) (g, cx, cy, size) -> {
             final Color base = new Color(HexColor.GREEN.getRgb());
             g.setColor(base);
-            g.fillPolygon(hexagon(cx - size * 0.32, cy, size * 0.42));
+            g.fillPolygon(hexagon(cx - size * 0.5, cy, size * 0.29));
             g.setColor(blend(base, new Color(0x15171A), 0.42));
-            g.fillPolygon(hexagon(cx + size * 0.4, cy, size * 0.42));
+            g.fillPolygon(hexagon(cx, cy, size * 0.29));
+            g.setColor(UNSEEN);
+            final Polygon unseen = hexagon(cx + size * 0.5, cy, size * 0.29);
+            g.fillPolygon(unseen);
+            drawHatch(g, unseen, cx + size * 0.5, cy, size * 0.29);
         }, "lblHexLegendFog" });
         return entries;
     }

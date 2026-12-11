@@ -75,6 +75,7 @@ public class HexMovementTest extends AITest {
         for (final HexTile t : c.map.tiles.values()) {
             if (t.poi == HexPoi.NONE && HexMap.distance(t.q, t.r, c.partyQ, c.partyR) == 3) {
                 t.scouted = true;
+                t.discovered = true; // seen once: the fog of war lets the party set out for it
                 final List<HexTile> way = c.route(t);
                 if (way != null && way.size() == 3 && way.stream().allMatch(s -> s.poi == HexPoi.NONE && c.questAt(s.q, s.r) == null)) {
                     return t;
@@ -386,6 +387,7 @@ public class HexMovementTest extends AITest {
         for (final HexTile t : c.map.tiles.values()) {
             if (t.poi == HexPoi.BOSS && t.color == HexColor.COLORLESS) {
                 t.scouted = true;
+                t.discovered = true;
                 AssertJUnit.assertFalse("the centre stays locked", c.canRoute(t));
             }
         }

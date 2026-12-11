@@ -280,6 +280,11 @@ public class HexSession {
         act(new HexActionEvent(HexActionEvent.SHELVES, 0, 0, null, false, head));
     }
 
+    /** A head buys the next magic lantern for the party. */
+    public void buyLantern(final String head) {
+        act(new HexActionEvent(HexActionEvent.LANTERN, 0, 0, null, false, head));
+    }
+
     /** A head buys the theme workshop for the party. */
     public void unlockCustomThemes(final String head) {
         act(new HexActionEvent(HexActionEvent.CUSTOM_THEME, 0, 0, null, false, head));
@@ -504,6 +509,10 @@ public class HexSession {
             } else if (HexActionEvent.SHELVES.equals(type)) {
                 if (!fightRunning) {
                     campaign.upgradeShelves(head);
+                }
+            } else if (HexActionEvent.LANTERN.equals(type)) {
+                if (!fightRunning) {
+                    campaign.buyLantern(head);
                 }
             } else if (HexActionEvent.IMPORT_ROUTE.equals(type)) {
                 if (!fightRunning) {

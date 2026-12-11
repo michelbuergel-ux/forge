@@ -1777,6 +1777,9 @@ final class HexTownDialog {
     private final JLabel lblWorkshopNow = label(" ", display(17f), GOLD_LIGHT);
     private final JPanel workshopStatus = transparent(new MigLayout("insets 0, gap 0, wrap 1", "[grow, fill]"));
     private GoldButton btnWorkshop;
+    private final JLabel lblLanternNow = label(" ", display(17f), GOLD_LIGHT);
+    private final JPanel lanternStatus = transparent(new MigLayout("insets 0, gap 0, wrap 1", "[grow, fill]"));
+    private GoldButton btnLantern;
 
     /** A gilded box of the upgrades page: its name, a line in gold, what it says, and its button. */
     private GildedPanel upgradeBox(final String name, final JLabel now, final JPanel status, final GoldButton button) {
@@ -1792,7 +1795,7 @@ final class HexTownDialog {
     /** The upgrades: what the party buys once, for good: bigger shelves, the town's import route, the Tower of the Archivist. */
     private JPanel buildUpgradesPage() {
         final String col = "[" + questW + "!, fill]";
-        final JPanel page = transparent(new MigLayout("insets 0 0 8 0, gap 0, wrap 2", col + GAP + col, "[]8[]6[]16[fill]" + GAP + "[]" + GAP + "[]"));
+        final JPanel page = transparent(new MigLayout("insets 0 0 8 0, gap 0, wrap 2", col + GAP + col, "[]8[]6[]16[fill]" + GAP + "[]" + GAP + "[]" + GAP + "[]"));
         page.add(title(t("lblHexUpgrades")), "span 2");
         page.add(wrapped(t("lblHexUpgradesIntro"), body(Font.PLAIN, 15f), TEXT_BRIGHT, questW * 2 + GAP - 10), "span 2");
         page.add(lblUpgradeGold, "span 2");
@@ -1813,6 +1816,9 @@ final class HexTownDialog {
         btnWorkshop = new GoldButton(" ", GoldButton.Kind.GOLD, 13f);
         btnWorkshop.addActionListener(e -> onWorkshop());
         page.add(upgradeBox(t("lblHexCustomThemes"), lblWorkshopNow, workshopStatus, btnWorkshop), "span 2, growx");
+        btnLantern = new GoldButton(" ", GoldButton.Kind.GOLD, 13f);
+        btnLantern.addActionListener(e -> buyLantern());
+        page.add(upgradeBox(t("lblHexLanterns"), lblLanternNow, lanternStatus, btnLantern), "span 2, growx");
         final JPanel wrap = transparent(new MigLayout("insets 0, gap 0, fill", "[grow, fill]", "[grow, fill]"));
         wrap.add(scroller(page));
         return wrap;
@@ -1905,6 +1911,46 @@ final class HexTownDialog {
             btnWorkshop.setEnabled(may && c.mayUnlockCustomThemes(p.name));
         }
         workshopStatus.revalidate();
+
+        // magic lanterns: the party sees a field further with each
+        lanternStatus.removeAll();
+        lblLanternNow.setText(t("lblHexLanternsNow", String.valueOf(c.sightRange())));
+        lanternStatus.add(wrapped(t("lblHexLanternsIntro"), body(Font.PLAIN, 14f), TEXT_BRIGHT, wide), "gapbottom 6");
+        for (int n = 1; n <= HexCampaign.LANTERN_PRICES.length; n++) {
+            final boolean bought = n <= c.lanterns;
+            final String line = t("lblHexLanternsTier", ROMAN[n], String.valueOf(HexCampaign.BASE_SIGHT + n),
+                    String.format("%,d", HexCampaign.LANTERN_PRICES[n - 1])) + (bought ? " · " + t("lblHexShelvesTierBought") : "");
+            lanternStatus.add(wrapped(line, body(bought ? Font.BOLD : Font.PLAIN, 14f),
+                    bought ? GOLD : n == c.lanterns + 1 ? TEXT_BRIGHT : MUTED, wide), "gaptop 2");
+        }
+        if (c.lanternsFull()) {
+            lanternStatus.add(wrapped(t("lblHexLanternsFull"), body(Font.PLAIN, 14f), MUTED, wide), "gaptop 8");
+            btnLantern.setVisible(false);
+        } else {
+            btnLantern.setText(t("lblHexLanternsBuy", ROMAN[c.lanterns + 1], String.format("%,d", c.lanternPrice())));
+            btnLantern.setVisible(true);
+            btnLantern.setEnabled(may && c.mayBuyLantern(p.name));
+        }
+        lanternStatus.revalidate();
+    }
+
+    /** A head buys the next magic lantern for the party, after asking. */
+    private void buyLantern() {
+        final HexCampaign c = campaign();
+        final HexPlayer p = head();
+        if (c == null || p == null || c.lanternsFull() || session.isFightRunning()) {
+            return;
+        }
+        final String number = ROMAN[c.lanterns + 1];
+        final int sight = c.sightRange() + 1;
+        if (!c.mayBuyLantern(p.name)) {
+            setMessage(t("lblHexNotEnoughGold"), true);
+        } else if (FOptionPane.showConfirmDialog(t("lblHexLanternsConfirm", p.name, String.format("%,d", c.lanternPrice()), number,
+                String.valueOf(sight)), t("lblHexLanterns"))) {
+            session.buyLantern(p.name);
+            setMessage(t("lblHexLanternsBought", String.valueOf(sight)), false);
+        }
+        fill();
     }
 
     /** The workshop's button: buys it for the party (after asking), or lets the head make or change its own theme. */

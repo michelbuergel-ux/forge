@@ -14,6 +14,11 @@ public class HexTile {
     public boolean cleared;
     /** The party has seen this field from nearby; it has been decided whether an enemy roams here. */
     public boolean scouted;
+    /**
+     * Fog of war: the party has had this field in sight at least once, so its land and its place (a town, a stronghold,
+     * a dungeon) stay on the map. Its enemies and events show only while it is in sight (see HexCampaign#inSight).
+     */
+    public boolean discovered;
     /** The enemy that roams this field in plain sight, or null. */
     public HexEncounter enemy;
     /** Towns only: the theme the town's shops always offer (a HexTheme id). */
