@@ -1,0 +1,5 @@
+Name:Horror Token
+ManaCost:no cost
+Types:Creature Horror
+PT:4/4
+Oracle:

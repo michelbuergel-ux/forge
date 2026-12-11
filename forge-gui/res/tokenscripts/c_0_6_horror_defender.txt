@@ -1,0 +1,6 @@
+Name:Horror Token
+ManaCost:no cost
+Types:Creature Horror
+PT:0/6
+K:Defender
+Oracle:Defender

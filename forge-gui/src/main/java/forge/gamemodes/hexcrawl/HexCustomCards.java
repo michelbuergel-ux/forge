@@ -49,6 +49,7 @@ public final class HexCustomCards {
             if (data != null && LOADED_INTO.add(data)) {
                 load(new File(ForgeConstants.ADVENTURE_COMMON_DIR + "custom_cards"), data);
                 load(new File(HEX_CARDS_DIR), data);
+                HexThreatCards.register(data); // escalation: the emblems of the affixes, written from threat.json
             }
         }
     }
@@ -58,27 +59,34 @@ public final class HexCustomCards {
         if (files == null) {
             return;
         }
-        final CardRules.Reader reader = new CardRules.Reader();
         for (final File file : files) {
             final String baseName = file.getName().substring(0, file.getName().length() - 4);
             try (InputStreamReader in = new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8)) {
-                reader.reset();
-                final List<String> lines = FileUtil.readAllLines(in, true);
-                final CardRules rules = reader.readCard(lines, baseName);
-                final CardDb db = rules.isVariant() ? data.getVariantCards() : data.getCommonCards();
-                if (db.getCard(rules.getName()) != null) {
-                    continue; // loaded already (the Adventure mode runs in this program too)
-                }
-                rules.setCustom();
-                db.addCard(new PaperCard(rules, CardEdition.UNKNOWN_CODE, CardRarity.Special) {
-                    @Override
-                    public String getImageKey(final boolean altState) {
-                        return ImageKeys.ADVENTURECARD_PREFIX + getName();
-                    }
-                });
+                register(FileUtil.readAllLines(in, true), baseName, data);
             } catch (final IOException | RuntimeException e) {
                 System.err.println("Hex Campaign: could not read the card " + file + ": " + e);
             }
+        }
+    }
+
+    /** Adds one card, given as the lines of its script, unless the database has a card of its name already. */
+    static void register(final List<String> lines, final String baseName, final StaticData data) {
+        final CardRules.Reader reader = new CardRules.Reader();
+        try {
+            final CardRules rules = reader.readCard(lines, baseName);
+            final CardDb db = rules.isVariant() ? data.getVariantCards() : data.getCommonCards();
+            if (db.getCard(rules.getName()) != null) {
+                return; // loaded already (the Adventure mode runs in this program too)
+            }
+            rules.setCustom();
+            db.addCard(new PaperCard(rules, CardEdition.UNKNOWN_CODE, CardRarity.Special) {
+                @Override
+                public String getImageKey(final boolean altState) {
+                    return ImageKeys.ADVENTURECARD_PREFIX + getName();
+                }
+            });
+        } catch (final RuntimeException e) {
+            System.err.println("Hex Campaign: could not read the card " + baseName + ": " + e);
         }
     }
 }

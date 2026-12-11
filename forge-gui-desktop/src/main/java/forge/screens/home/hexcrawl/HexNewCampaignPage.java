@@ -60,7 +60,7 @@ import net.miginfocom.swing.MigLayout;
 final class HexNewCampaignPage extends JPanel {
     /** What the page was filled in with. */
     record Settings(String name, int companions, int startGold, int goldMultiplier, HexDifficulty difficulty, boolean host,
-            boolean teamPermanents) { }
+            boolean teamPermanents, boolean escalation) { }
 
     /** The gold multiplier a new campaign starts with chosen: five times the normal. */
     static final int DEFAULT_GOLD = 5;
@@ -77,6 +77,8 @@ final class HexNewCampaignPage extends JPanel {
     private final List<Pill> difficultyPills = new ArrayList<>();
     private final JPanel difficultyNote = holder();
     private final Pill pillOwnPermanents;
+    private final Pill pillEscalationOff;
+    private final Pill pillEscalationOn;
     private final Pill pillTeamPermanents;
     private final Pill pillAlone;
     private final Pill pillHost;
@@ -100,6 +102,7 @@ final class HexNewCampaignPage extends JPanel {
     private HexDifficulty difficulty = HexDifficulty.NORMAL;
     private boolean host;
     private boolean teamPermanents;
+    private boolean escalation;
     private String code;
     private Consumer<Settings> onStart;
     private Runnable onCancel;
@@ -144,6 +147,18 @@ final class HexNewCampaignPage extends JPanel {
         }
         plate.add(difficultyRow, "gaptop 8, growx 0");
         plate.add(difficultyNote, "gaptop 6");
+
+        // escalation: the ordinary enemies grow stronger with the won fights of the cycle
+        plate.add(new Heading(t("lblHexSetupEscalation")), "gaptop 18");
+        final JPanel escalationRow = row();
+        pillEscalationOff = new Pill(t("lblHexSetupEscalationOff"));
+        pillEscalationOn = new Pill(t("lblHexSetupEscalationOn"));
+        pillEscalationOff.addActionListener(e -> { escalation = false; update(); });
+        pillEscalationOn.addActionListener(e -> { escalation = true; update(); });
+        escalationRow.add(pillEscalationOff, "h 34!");
+        escalationRow.add(pillEscalationOn, "h 34!");
+        plate.add(escalationRow, "gaptop 8, growx 0");
+        plate.add(wrapped(t("lblHexSetupEscalationHint"), body(Font.PLAIN, 12f), FAINT, TEXT_W), "gaptop 6");
 
         plate.add(new Heading(t("lblHexSetupStartGold")), "gaptop 18");
         final JPanel startGoldRow = row();
@@ -253,6 +268,7 @@ final class HexNewCampaignPage extends JPanel {
         goldChoice = Math.max(0, java.util.Arrays.stream(HexCampaign.GOLD_MULTIPLIERS).boxed().toList().indexOf(DEFAULT_GOLD));
         difficulty = HexDifficulty.NORMAL;
         teamPermanents = false;
+        escalation = false;
         host = HostingServer.isHosting();
         code = null;
         btnCopy.setText(t("lblHexCopy"));
@@ -276,7 +292,7 @@ final class HexNewCampaignPage extends JPanel {
         }
         close();
         onStart.accept(new Settings(txtName.getText().trim(), companions, HexCampaign.START_GOLDS[startGoldChoice],
-                HexCampaign.GOLD_MULTIPLIERS[goldChoice], difficulty, host, teamPermanents));
+                HexCampaign.GOLD_MULTIPLIERS[goldChoice], difficulty, host, teamPermanents, escalation));
     }
 
     private void cancel() {
@@ -303,6 +319,8 @@ final class HexNewCampaignPage extends JPanel {
         setText(difficultyNote, describe(difficulty), body(Font.PLAIN, 12f), FAINT);
         pillOwnPermanents.setActive(!teamPermanents);
         pillTeamPermanents.setActive(teamPermanents);
+        pillEscalationOff.setActive(!escalation);
+        pillEscalationOn.setActive(escalation);
         final boolean hosting = HostingServer.isHosting();
         pillAlone.setActive(!host);
         pillHost.setActive(host);

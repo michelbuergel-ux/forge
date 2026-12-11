@@ -1,0 +1,6 @@
+Name:Horror Token
+ManaCost:no cost
+Types:Creature Horror
+PT:2/2
+K:Indestructible
+Oracle:Indestructible

@@ -1065,6 +1065,9 @@ public class HexCrawlPanel extends JPanel implements HexSession.Listener {
         if (campaign.teamPermanents) {
             record += "  ·  " + t("lblHexTeamPermanentsInfo");
         }
+        if (campaign.threatInfo() != null) {
+            record += "  ·  " + campaign.threatInfo(); // escalation
+        }
         lblRecord.setText(wrapToWidth(lblRecord, record, MIDDLE_W));
         for (final JComponent c : new JComponent[] { hdBosses, bossTrack, lblRecord }) {
             c.setVisible(true);
@@ -1218,6 +1221,10 @@ public class HexCrawlPanel extends JPanel implements HexSession.Listener {
             info.pills.add(loc.getMessage(biome.getLabelKey()));
         }
         info.pills.addAll(campaign.cycleAdvantages());
+        if (enc.elite) {
+            info.pills.add(loc.getMessage("lblHexElite"));
+        }
+        info.pills.addAll(campaign.affixLabels(enc)); // escalation
         final String scout = (scoutReport(campaign, enc) + "\n" + enemyExtras(campaign, enc).trim()).trim();
         info.scout = scout.isEmpty() ? null : scout;
         return info;
@@ -2440,6 +2447,11 @@ public class HexCrawlPanel extends JPanel implements HexSession.Listener {
                     ? loc.getMessage("lblHexEnemyCycle", String.valueOf(campaign.cycle - 1), String.join(", ", cycleAdvantages))
                     : loc.getMessage("lblHexEnemyLevel", loc.getMessage(campaign.difficulty().key()), String.join(", ", cycleAdvantages)));
         }
+        final List<String> affixes = campaign.affixLabels(enc);
+        if (!affixes.isEmpty()) { // escalation
+            sb.append(' ').append(loc.getMessage(enc.elite ? "lblHexEnemyThreatElite" : "lblHexEnemyThreat",
+                    String.valueOf(enc.threat), String.join(", ", affixes)));
+        }
         final forge.gamemodes.hexcrawl.HexBiomeRule biome = forge.gamemodes.hexcrawl.HexBiomeRule.forFight(campaign, enc);
         if (biome != null) {
             sb.append(' ').append(loc.getMessage(biome.getLabelKey()));
@@ -2880,6 +2892,7 @@ public class HexCrawlPanel extends JPanel implements HexSession.Listener {
         final HexCampaign campaign = HexCampaign.create(settings.name(), new Random().nextLong(), HexMap.radiusFor(players.size()), players,
                 settings.startGold(), settings.goldMultiplier(), settings.difficulty());
         campaign.teamPermanents = settings.teamPermanents();
+        campaign.escalation = settings.escalation(); // no affixes yet: the threat level starts at 0
         HexCampaignIO.save(campaign);
         setSession(new HexSession(campaign));
         if (HostingServer.isHosting()) {

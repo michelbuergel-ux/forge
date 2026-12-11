@@ -293,6 +293,10 @@ public class HexLabyrinthPanel extends JPanel {
         if (r.guarded()) {
             sb.append('\n').append(t("lblHexEnemyMarker", r.guard.enemyName, String.valueOf(campaign.enemyLife(r.guard))));
             sb.append(HexCrawlPanel.scoutReport(campaign, r.guard));
+            final String extras = HexCrawlPanel.enemyExtras(campaign, r.guard).trim(); // followers, advantages, affixes
+            if (!extras.isEmpty()) {
+                sb.append('\n').append(extras);
+            }
         }
         if (r.x == d.x && r.y == d.y) {
             sb.append('\n').append(t("lblHexLegendParty"));
@@ -660,6 +664,7 @@ public class HexLabyrinthPanel extends JPanel {
             final int gx = r.kind == HexRoom.Kind.EMPTY || r.kind == HexRoom.Kind.ENTRANCE ? cx : x + c / 3;
             HexMapPanel.drawFigure(g, sprite, gx, cy, c * (r.kind == HexRoom.Kind.BOSS ? 0.62 : 0.5));
             HexMapPanel.drawLife(g, getFont(), campaign.enemyLife(enemy), x + c - Math.max(14, c / 6), y + Math.max(14, c / 6), c * 0.42);
+            HexMapPanel.drawThreat(g, getFont(), enemy, x + Math.max(14, c / 6), y + Math.max(14, c / 6), c * 0.42); // escalation
         }
     }
 

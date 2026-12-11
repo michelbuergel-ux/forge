@@ -303,6 +303,66 @@ public final class HexBattle {
             rp.addExtraCardsOnBattlefield(inPlay);
         }
         rp.setExtraDrawsPerTurn(campaign.advantage(HexAdvantage.DRAW));
+        applyThreat(campaign, enc, rp, head);
+    }
+
+    /**
+     * Escalation: what the enemy's affixes do at the start of a fight. The emblems, lands and extra cards that are
+     * the head's own go to every head (each has its own permanents, mana and hand); a token, a tax, a drain, the
+     * player's ward, the relics and the conjured creature to the first head only, as they would stack. Its extra life
+     * is in the shared life total already (HexCampaign#enemyLife).
+     */
+    private static void applyThreat(final HexCampaign campaign, final HexEncounter enc, final RegisteredPlayer rp, final int head) {
+        final List<HexThreat.Option> affixes = campaign.affixes(enc);
+        if (affixes.isEmpty()) {
+            return;
+        }
+        final HexContent content = HexContent.get();
+        final List<forge.item.IPaperCard> inPlay = new ArrayList<>();
+        final List<forge.item.IPaperCard> emblems = new ArrayList<>();
+        int hand = 0;
+        for (final HexThreat.Option o : affixes) {
+            if (!HexThreatCards.onHead(o, head)) {
+                continue;
+            }
+            if (o.isEmblem()) {
+                final forge.item.IPaperCard emblem = content.findStartCard(HexThreatCards.cardName(o));
+                if (emblem != null) {
+                    emblems.add(emblem);
+                }
+            }
+            if (o.category == HexThreat.Category.LAND) {
+                final forge.item.PaperCard land = content.getCard(enc.color.getBasicLand());
+                for (int i = 0; land != null && i < o.count; i++) {
+                    inPlay.add(land);
+                }
+            } else if (o.category == HexThreat.Category.EXTRA_CARDS) {
+                hand += o.cards;
+            }
+        }
+        if (head <= 1) {
+            if (enc.conjured != null) {
+                final forge.item.IPaperCard creature = content.findStartCard(enc.conjured);
+                if (creature != null) {
+                    inPlay.add(creature);
+                }
+            }
+            if (!enc.threatRelics.isEmpty()) {
+                // the relics work as on a head of the party: cards in play and in the command zone, a different hand
+                final HexPlayer wearer = new HexPlayer(enc.enemyName, true);
+                wearer.relics.addAll(enc.threatRelics);
+                applyRelics(campaign, wearer, rp);
+            }
+        }
+        if (hand > 0) {
+            rp.setStartingHand(rp.getStartingHand() + hand);
+        }
+        if (!inPlay.isEmpty()) {
+            rp.addExtraCardsOnBattlefield(inPlay);
+        }
+        if (!emblems.isEmpty()) {
+            rp.addExtraCardsInCommandZone(emblems);
+        }
     }
 
     /** The cards and tokens the enemy starts the fight with (its equipment). */
@@ -371,30 +431,76 @@ public final class HexBattle {
         // a ley line: a land of the head's own deck, taken out of its library (a basic land, as above, if it has none)
         lands += landsOfDeckInPlay(campaign, p, rp);
         if (lands > 0) {
-            // the basic land the deck has most of
-            final Map<String, Integer> basics = new HashMap<>();
-            for (final String card : p.deck) {
-                if (HexContent.get().isBasicLand(card)) {
-                    basics.merge(card, 1, Integer::sum);
-                }
-            }
-            String land = HexColor.COLORLESS.getBasicLand();
-            int most = 0;
-            for (final Map.Entry<String, Integer> e : basics.entrySet()) {
-                if (e.getValue() > most) {
-                    most = e.getValue();
-                    land = e.getKey();
-                }
-            }
             final List<forge.item.IPaperCard> inPlay = new ArrayList<>();
-            final forge.item.PaperCard card = HexContent.get().getCard(land);
-            for (; card != null && lands > 0; lands--) {
-                inPlay.add(card);
+            for (final String land : freeBasicLands(p.deck, lands)) {
+                final forge.item.PaperCard card = HexContent.get().getCard(land);
+                if (card != null) {
+                    inPlay.add(card);
+                }
             }
             if (!inPlay.isEmpty()) {
                 rp.addExtraCardsOnBattlefield(inPlay);
             }
         }
+    }
+
+    /**
+     * The basic lands a head gets for free (a perk, an event, a region): of the colours its spells ask for, shared by
+     * their mana symbols (the colour with the most symbols first), whether or not the deck holds such basic lands. A
+     * deck whose spells ask for no colour gets the basic land it has most of; Wastes only if it has none either.
+     */
+    static List<String> freeBasicLands(final List<String> deck, final int count) {
+        final int[] symbols = new int[HexColor.COLORS.length];
+        final Map<String, Integer> basics = new HashMap<>();
+        for (final String name : deck) {
+            if (HexContent.get().isBasicLand(name)) {
+                basics.merge(name, 1, Integer::sum);
+                continue;
+            }
+            final forge.item.PaperCard card = HexContent.get().getCard(name);
+            if (card == null || card.getRules().getType().isLand()) {
+                continue;
+            }
+            for (final forge.card.mana.ManaCostShard shard : card.getRules().getManaCost()) {
+                for (int c = 0; c < HexColor.COLORS.length; c++) {
+                    if (shard.isColor(forge.card.MagicColor.fromName(HexColor.COLORS[c].getSymbol()))) {
+                        symbols[c]++;
+                    }
+                }
+            }
+        }
+        final List<String> result = new ArrayList<>();
+        int total = 0;
+        for (final int n : symbols) {
+            total += n;
+        }
+        if (total == 0) {
+            String land = HexColor.COLORLESS.getBasicLand();
+            int most = 0;
+            for (final Map.Entry<String, Integer> e : basics.entrySet()) {
+                if (e.getValue() > most || (e.getValue() == most && e.getKey().compareTo(land) < 0)) {
+                    most = e.getValue();
+                    land = e.getKey();
+                }
+            }
+            for (int i = 0; i < count; i++) {
+                result.add(land);
+            }
+            return result;
+        }
+        // each land to the colour that has the most symbols per land given to it so far (as seats are shared out)
+        final int[] given = new int[HexColor.COLORS.length];
+        for (int i = 0; i < count; i++) {
+            int best = 0;
+            for (int c = 1; c < HexColor.COLORS.length; c++) {
+                if ((long) symbols[c] * (given[best] + 1) > (long) symbols[best] * (given[c] + 1)) {
+                    best = c;
+                }
+            }
+            given[best]++;
+            result.add(HexColor.COLORS[best].getBasicLand());
+        }
+        return result;
     }
 
     /** Puts the lands of a ley line onto the battlefield: random lands of the deck, out of it. Returns how many it had none for. */

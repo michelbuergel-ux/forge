@@ -671,6 +671,8 @@ public class HexMapPanel extends JPanel {
                 }
             }
             drawLife(g, getFont(), campaign.enemyLife(enemy), heartX, heartY, size);
+            // escalation: its budget on a purple badge, opposite the heart (gold-rimmed for an elite)
+            drawThreat(g, getFont(), enemy, (int) Math.round(centerX(t, size) + size * (beside ? 0.2 : -0.5)), heartY, size);
         }
 
         // events in plain sight: a golden coin with a question mark
@@ -1046,6 +1048,24 @@ public class HexMapPanel extends JPanel {
     }
 
     /** A red heart with the life total of an enemy. */
+    /** Escalation: an enemy's threat (the budget of its affixes) on a purple badge, gold-rimmed for an elite; nothing without affixes. */
+    static void drawThreat(final Graphics2D g, final Font base, final HexEncounter enemy, final int cx, final int cy, final double size) {
+        if (enemy == null || enemy.affixes.isEmpty()) {
+            return;
+        }
+        final int r = (int) Math.round(Math.max(7, size * 0.26));
+        g.setColor(new Color(0x5B2C8F));
+        g.fillOval(cx - r, cy - r, 2 * r, 2 * r);
+        g.setColor(enemy.elite ? new Color(0xFFD24A) : Color.BLACK);
+        g.setStroke(new BasicStroke(enemy.elite ? Math.max(2f, r / 3.5f) : 1.4f));
+        g.drawOval(cx - r, cy - r, 2 * r, 2 * r);
+        final String txt = String.valueOf(enemy.threat);
+        g.setFont(base.deriveFont(Font.BOLD, (float) Math.max(9, r * (txt.length() > 1 ? 0.95 : 1.15))));
+        final FontMetrics fm = g.getFontMetrics();
+        g.setColor(Color.WHITE);
+        g.drawString(txt, cx - fm.stringWidth(txt) / 2, cy + fm.getAscent() / 2 - 2);
+    }
+
     static void drawLife(final Graphics2D g, final Font base, final int life, final int cx, final int cy, final double size) {
         final int r = (int) Math.round(Math.max(7, size * 0.3));
         final java.awt.geom.Path2D heart = new java.awt.geom.Path2D.Double();

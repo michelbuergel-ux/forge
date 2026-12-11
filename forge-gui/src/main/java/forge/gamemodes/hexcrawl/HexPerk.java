@@ -15,8 +15,8 @@ public enum HexPerk {
     DISCOUNT(3),
     /** +20% gold from fights and bounties. */
     GOLD_BONUS(3),
-    /** Starts every fight with a basic land in play. */
-    START_LAND(1),
+    /** Starts every fight with a basic land in play; only offered late (see {@link #fromWins}). */
+    START_LAND(1, 30),
     /** The shops pay 50% more for cards sold. */
     SELL_BONUS(2);
 
@@ -27,9 +27,16 @@ public enum HexPerk {
 
     /** How often a head can take it. */
     public final int maxStacks;
+    /** It is offered only from this many won fights on (0: from the first perk). */
+    public final int fromWins;
 
     HexPerk(final int maxStacks0) {
+        this(maxStacks0, 0);
+    }
+
+    HexPerk(final int maxStacks0, final int fromWins0) {
         maxStacks = maxStacks0;
+        fromWins = fromWins0;
     }
 
     public String getLabel() {

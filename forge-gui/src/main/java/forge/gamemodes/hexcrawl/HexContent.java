@@ -867,6 +867,67 @@ public final class HexContent {
         return quest;
     }
 
+    /**
+     * Escalation: relics for an enemy's relic affix, each of another slot than those it wears already: relics that
+     * help their wearer and never the party, like a wanted enemy's (no Power), in a stable order.
+     */
+    public List<String> enemyRelics(final int count, final List<String> worn, final int cycle, final Random rnd) {
+        final Set<String> slots = new HashSet<>();
+        for (final String name : worn) {
+            final HexRelic relic = getRelic(name);
+            if (relic != null) {
+                slots.add(relic.slot);
+            }
+        }
+        final List<HexRelic> helpful = new ArrayList<>();
+        for (final HexRelic relic : eventRelics(cycle)) {
+            if (relic.life >= 0 && relic.hand >= 0 && relic.enemyLife == 0 && relic.enemyBattlefield.isEmpty()
+                    && relic.randomCards.isEmpty() && (relic.life > 0 || !relic.battlefield.isEmpty() || !relic.command.isEmpty())) {
+                helpful.add(relic);
+            }
+        }
+        final List<String> result = new ArrayList<>();
+        while (result.size() < count) {
+            final List<HexRelic> free = new ArrayList<>();
+            for (final HexRelic relic : helpful) {
+                if (!slots.contains(relic.slot)) {
+                    free.add(relic);
+                }
+            }
+            if (free.isEmpty()) {
+                break;
+            }
+            final HexRelic relic = upgrade(free.get(rnd.nextInt(free.size())), cycle, rnd);
+            slots.add(relic.slot);
+            result.add(relic.name);
+        }
+        return result;
+    }
+
+    /**
+     * Escalation: the creature an enemy's conjure affix puts onto the battlefield: a creature of the enemy's colour or
+     * colourless with this mana value (or more, for the highest tier), or null if there is none.
+     */
+    public String conjureCreature(final HexColor color, final int manaValue, final boolean orMore, final Random rnd) {
+        final List<PaperCard> fitting = new ArrayList<>();
+        for (final HexColor c : color == HexColor.COLORLESS || color == null
+                ? java.util.Collections.singletonList(HexColor.COLORLESS) : java.util.Arrays.asList(color, HexColor.COLORLESS)) {
+            for (final List<PaperCard> cards : cardsByColor.getOrDefault(c, java.util.Collections.emptyMap()).values()) {
+                for (final PaperCard card : cards) {
+                    final int mv = card.getRules().getManaCost().getCMC();
+                    if (card.getRules().getType().isCreature() && (orMore ? mv >= manaValue : mv == manaValue)) {
+                        fitting.add(card);
+                    }
+                }
+            }
+        }
+        if (fitting.isEmpty()) {
+            return null;
+        }
+        fitting.sort((a, b) -> a.getName().compareTo(b.getName())); // a stable order, so seeds are reproducible
+        return fitting.get(rnd.nextInt(fitting.size())).getName();
+    }
+
     public HexEncounter questEncounter(final HexQuest quest) {
         final HexEncounter enc = new HexEncounter();
         enc.enemyName = quest.enemyName;

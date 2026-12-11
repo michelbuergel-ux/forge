@@ -41,6 +41,16 @@ public class HexEncounter {
     /** A fight in a dungeon: the room of the labyrinth it waits in. */
     public int roomX;
     public int roomY;
+    /** Escalation: the affixes rolled for the enemy (HexThreat option ids); empty without escalation. */
+    public java.util.List<String> affixes = new java.util.ArrayList<>();
+    /** Escalation: the budget the affixes were rolled from (more gold, see HexCampaign#THREAT_GOLD_PERCENT). */
+    public int threat;
+    /** Escalation: a stronger enemy than the threat level (more affixes, a card more to choose from as its reward). */
+    public boolean elite;
+    /** Escalation: the relics its relic affix gave it, chosen when it was rolled. */
+    public java.util.List<String> threatRelics = new java.util.ArrayList<>();
+    /** Escalation: the creature its conjure affix puts onto the battlefield, chosen when it was rolled, or null. */
+    public String conjured;
 
     /**
      * Bosses, the enemies of tasks, besiegers and the guardians of dungeons fight with copies of

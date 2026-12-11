@@ -31,6 +31,12 @@ public class HexCampaign {
     public static final int[] ENEMY_HEADS = { 1, 2, 3, 3 };
     /** Of the wandering enemies that turn up, this many in a hundred are a doppelganger. */
     public static final int DOPPELGANGER_CHANCE = 5;
+    /** Escalation: chance in percent that an enemy with affixes is an elite (two more points of budget, two affixes at least). */
+    public static final int ELITE_CHANCE = 10;
+    /** Escalation: the budget points an elite has beyond the threat level. */
+    public static final int ELITE_BUDGET = 2;
+    /** Escalation: more gold from a fight per point of the enemy's budget, in percent. */
+    public static final int THREAT_GOLD_PERCENT = 2;
     /** What the enemy side gets on top of the enemy's own life, by the number of heads of the party (1 to 4). */
     public static final int[] ENEMY_EXTRA_LIFE = { 0, 5, 10, 40 };
     public static final int QUESTS_PER_TOWN = 2;
@@ -61,8 +67,14 @@ public class HexCampaign {
     public static final int PERK_CHOICES = 3;
     /** Cards from the enemy's deck a head may choose its reward from. */
     public static final int REWARD_CHOICES = 3;
-    /** Chance in percent that an empty field holds an event when the party sees it for the first time. */
+    /** Chance in percent that an empty field holds an event when the party sees it for the first time, early in a cycle. */
     public static final int EVENT_CHANCE = 12;
+    /** The event chance stays at EVENT_CHANCE for this many won fights of a cycle, then falls (see {@link #eventChance}). */
+    public static final int EVENT_FADE_FROM = 10;
+    /** ... one point every this many won fights more ... */
+    public static final int EVENT_FADE_EVERY = 5;
+    /** ... down to this: the party needs the help less once its decks are strong. */
+    public static final int EVENT_CHANCE_MIN = 5;
     /** Chance in percent that a new enemy far enough from the start roams toward the party. */
     public static final int ROAMING_CHANCE = 15;
     /** At most this many roaming enemies on the map. */
@@ -178,6 +190,11 @@ public class HexCampaign {
      * ones "you control" for every head of the team (the enemy's too); see GameRules#hasTeamSharedPermanents.
      */
     public boolean teamPermanents;
+    /**
+     * Escalation, chosen when the campaign starts: the ordinary enemies get affixes from a budget that grows with
+     * the won fights of the cycle (see {@link #threatLevel}). False in a campaign saved before there was escalation.
+     */
+    public boolean escalation;
     /** Loaded from the backup of this time (yyyyMMdd-HHmmss) as the save could not be read; not saved. See HexCampaignIO#load. */
     public transient String restoredFrom;
     /** How hard the campaign is (null: saved before there were levels, plays as Normal); see difficulty(). */
@@ -437,6 +454,11 @@ public class HexCampaign {
             HexLabyrinth.build(d, partyQ, partyR, dungeonRandom(), cycle);
         }
         d.reset();
+        for (final HexRoom room : d.rooms) {
+            if (room.guard != null && room.guard.dungeonStage == HexDungeon.GUARD) {
+                rollThreat(room.guard, "dungeon " + partyQ + "," + partyR + " " + room.x + "," + room.y); // escalation: its affixes
+            }
+        }
         d.inside = true;
         d.lifeLeft = fightLife();
         d.see(d.entrance());
@@ -1368,14 +1390,24 @@ public class HexCampaign {
                         t.enemy = mirror;
                     }
                 }
+                rollThreat(t.enemy, t.key()); // escalation: its affixes
                 // a few of the tougher ones hunt the party
                 if (distanceDanger(t) >= ROAMING_DANGER && roamers().size() < MAX_ROAMERS && rnd.nextInt(100) < ROAMING_CHANCE) {
                     t.enemy.roaming = true;
                 }
-            } else if (first && rnd.nextInt(100) < EVENT_CHANCE && !arzakonAwake) {
+            } else if (first && rnd.nextInt(100) < eventChance() && !arzakonAwake) {
                 t.event = HexEvent.random(rnd).name(); // none while Arzakon waits: the land holds its breath
             }
         }
+    }
+
+    /**
+     * Chance in percent that an empty field holds an event when the party sees it for the first time: EVENT_CHANCE
+     * in the first won fights of a cycle, then a point less every few wins, down to EVENT_CHANCE_MIN.
+     */
+    public int eventChance() {
+        final int wins = cycleBattles(HexBattle.Result.WON);
+        return Math.max(EVENT_CHANCE_MIN, EVENT_CHANCE - Math.max(0, wins - EVENT_FADE_FROM) / EVENT_FADE_EVERY);
     }
 
     /** The fields with an enemy that hunts the party, in a stable order. */
@@ -1949,6 +1981,151 @@ public class HexCampaign {
         return Math.max(0, total);
     }
 
+    /**
+     * Escalation: the threat level, the budget of an ordinary enemy's affixes. It rises by one every few won fights
+     * of the cycle, faster on the harder levels and in later cycles (see HexDifficulty#threatEvery); 0 without
+     * escalation.
+     */
+    public int threatLevel() {
+        return escalation ? cycleBattles(HexBattle.Result.WON) / Math.max(1, difficulty().threatEvery(cycle)) : 0;
+    }
+
+    /** Escalation: the won fights until the threat level rises. */
+    public int winsToNextThreat() {
+        final int every = Math.max(1, difficulty().threatEvery(cycle));
+        return every - cycleBattles(HexBattle.Result.WON) % every;
+    }
+
+    /** Escalation: does this enemy get affixes? Not the bosses, the enemies of tasks, besiegers, dungeon lords nor the Collector. */
+    public static boolean takesAffixes(final HexEncounter enc) {
+        return enc != null && !enc.boss && enc.questId == 0 && !enc.siege && !enc.isGuardian() && !enc.collector && !enc.archenemy;
+    }
+
+    /**
+     * Escalation: rolls the affixes of an ordinary enemy as it appears, from the threat level (two points more for an
+     * elite). The relics and the conjured creature are chosen now, so the map can tell them and a reload keeps them.
+     * Decided apart from {@link #random()}, so a campaign without escalation plays as before.
+     */
+    void rollThreat(final HexEncounter enc, final String where) {
+        if (enc == null) {
+            return;
+        }
+        enc.affixes.clear();
+        enc.threatRelics.clear();
+        enc.conjured = null;
+        enc.elite = false;
+        enc.threat = 0;
+        final int level = threatLevel();
+        if (level <= 0 || !takesAffixes(enc)) {
+            return;
+        }
+        // scrambled: the hashes of neighbouring fields lie close together, and so would Random's first numbers
+        final Random rnd = new Random(java.util.Objects.hash(seed, where, battlesWon, cycle, "threat") * 0x9E3779B97F4A7C15L);
+        enc.elite = rnd.nextInt(100) < ELITE_CHANCE;
+        enc.threat = level + (enc.elite ? ELITE_BUDGET : 0);
+        final HexContent content = HexContent.get();
+        for (final HexThreat.Option o : HexThreat.get().roll(enc.threat, enc.elite, rnd)) {
+            enc.affixes.add(o.id);
+            if (o.category == HexThreat.Category.RELIC) {
+                enc.threatRelics.addAll(content.enemyRelics(o.count, enc.threatRelics, cycle, rnd));
+            } else if (o.category == HexThreat.Category.CONJURE && enc.conjured == null) {
+                enc.conjured = content.conjureCreature(enc.color, o.mv, o.tier >= HexThreat.MAX_TIER, rnd);
+            }
+        }
+    }
+
+    /** Escalation: the affixes of an enemy (none for one of a campaign without escalation). */
+    public List<HexThreat.Option> affixes(final HexEncounter enc) {
+        return enc == null ? new ArrayList<>() : HexThreat.get().resolve(enc.affixes);
+    }
+
+    /** Escalation: the threat level and the wins until it rises, for the screen; null without escalation. */
+    public String threatInfo() {
+        return escalation ? msg("lblHexThreatInfo", String.valueOf(threatLevel()), String.valueOf(winsToNextThreat())) : null;
+    }
+
+    /** Escalation: what an enemy's affixes do, one short line each (its extra life added up into one). */
+    public List<String> affixLabels(final HexEncounter enc) {
+        final List<String> result = new ArrayList<>();
+        final List<HexThreat.Option> affixes = affixes(enc);
+        int life = 0;
+        for (final HexThreat.Option o : affixes) {
+            switch (o.category) {
+                case PERMANENT_WARD:
+                    result.add(msg("lblHexAffixPermanentWard", wardCost(o)));
+                    break;
+                case PLAYER_WARD:
+                    result.add(msg("lblHexAffixPlayerWard", wardCost(o)));
+                    break;
+                case ANTHEM:
+                    result.add(msg("lblHexAffixAnthem", String.valueOf(o.power), String.valueOf(o.toughness)));
+                    break;
+                case TOKEN:
+                    result.add(o.keywords.isEmpty() ? msg("lblHexAffixToken", String.valueOf(o.power), String.valueOf(o.toughness))
+                            : msg("lblHexAffixTokenWith", String.valueOf(o.power), String.valueOf(o.toughness), keywordNames(o.keywords)));
+                    break;
+                case LAND:
+                    result.add(msg("lblHexAdvLands", String.valueOf(o.count)));
+                    break;
+                case RELIC:
+                    break; // the relics by name, below
+                case LIFE:
+                    life += o.life;
+                    break;
+                case EXTRA_CARDS:
+                    result.add(o.draws > 0 ? msg("lblHexAdvDraw", String.valueOf(o.draws)) : msg("lblHexAdvHand", String.valueOf(o.cards)));
+                    break;
+                case CONJURE:
+                    break; // the creature by name, below
+                case KEYWORDS:
+                    result.add(msg("lblHexAffixKeywords", keywordNames(o.keywords)));
+                    break;
+                case PARTY_TAX:
+                    result.add(msg(o.noncreature ? "lblHexAffixTaxNoncreature" : "lblHexAffixTax", "{" + o.mana + "}"));
+                    break;
+                case DRAIN:
+                    result.add(msg("lblHexAffixDrain", String.valueOf(o.life)));
+                    break;
+                case GROWTH:
+                    result.add(o.each ? msg("lblHexAffixGrowthEach") : msg("lblHexAffixGrowth", String.valueOf(o.counters)));
+                    break;
+                case RECURSION:
+                    result.add(msg(o.battlefield ? "lblHexAffixRecursionBattlefield" : "lblHexAffixRecursion"));
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (!enc.threatRelics.isEmpty()) {
+            result.add(msg("lblHexAffixRelics", String.join(", ", enc.threatRelics)));
+        }
+        if (enc.conjured != null) {
+            result.add(msg("lblHexAffixConjure", enc.conjured));
+        }
+        if (life > 0) {
+            result.add(msg("lblHexAdvLife", String.valueOf(life)));
+        }
+        return result;
+    }
+
+    /** A ward cost for the screen: {2}, {2} and 1 life, 4 life. */
+    private static String wardCost(final HexThreat.Option o) {
+        final String mana = "{" + o.mana + "}";
+        if (o.life <= 0) {
+            return mana;
+        }
+        final String life = msg("lblHexAffixLife", String.valueOf(o.life));
+        return o.mana > 0 ? msg("lblHexAffixAnd", mana, life) : life;
+    }
+
+    private static String keywordNames(final List<String> keywords) {
+        final List<String> names = new ArrayList<>();
+        for (final String k : keywords) {
+            names.add(msg("lblHexKeyword" + k.replace(" ", "")));
+        }
+        return String.join(", ", names);
+    }
+
     /** Tasks done in this cycle. */
     public int cycleQuests() {
         int total = questsDone;
@@ -2061,14 +2238,16 @@ public class HexCampaign {
             for (final HexPlayer p : players) {
                 final HexReward reward = new HexReward();
                 reward.playerName = p.name;
-                reward.gold = withGoldBonus(p, gold(enc.gold) * (boostDoubleGold ? 2 : 1));
+                // escalation: a little more gold for every point of the enemy's budget
+                reward.gold = withGoldBonus(p, gold(enc.gold) * (boostDoubleGold ? 2 : 1) * (100 + THREAT_GOLD_PERCENT * enc.threat) / 100);
                 final Random rnd = random();
                 if (enc.doppelganger) {
                     // a copy of any card of the head's own deck
                     reward.copy = true;
                     reward.cards.addAll(doppelgangerCopies(p));
                 }
-                for (int i = 0; !enc.doppelganger && i < REWARD_CHOICES * 4 && reward.cards.size() < REWARD_CHOICES; i++) {
+                final int choices = REWARD_CHOICES + (enc.elite ? 1 : 0); // an elite: one card more to choose from
+                for (int i = 0; !enc.doppelganger && i < choices * 4 && reward.cards.size() < choices; i++) {
                     final String card = content.randomAnteCard(enc, rnd);
                     if (card == null) {
                         break;
@@ -2387,7 +2566,7 @@ public class HexCampaign {
             }
             final List<HexPerk> open = new ArrayList<>();
             for (final HexPerk perk : HexPerk.values()) {
-                if (perk.count(p) < perk.maxStacks) {
+                if (perk.count(p) < perk.maxStacks && battlesWon >= perk.fromWins) {
                     open.add(perk);
                 }
             }
@@ -3750,6 +3929,12 @@ public class HexCampaign {
         }
         for (final HexRelic relic : mirroredRelics(enc)) {
             life += relic.life; // a doppelganger's heads wear the relics of the heads they mirror
+        }
+        // escalation: its life affixes, and the life of the relics its relic affix gave it
+        life += HexThreat.sum(affixes(enc), HexThreat.Category.LIFE, o -> o.life);
+        for (final String name : enc.threatRelics) {
+            final HexRelic relic = HexContent.get().getRelic(name);
+            life += relic == null ? 0 : relic.life;
         }
         return Math.max(1, life);
     }
